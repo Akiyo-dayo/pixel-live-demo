@@ -1,0 +1,16 @@
+[Unit]
+Description=Pixel Demo Android KVM Emulator (pixel_demo)
+After=network-online.target pixel-camera.service
+Wants=pixel-camera.service
+
+[Service]
+Type=simple
+User=root
+Environment=HOME=/root
+ExecStart=/opt/pixel-demo/start-avd.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

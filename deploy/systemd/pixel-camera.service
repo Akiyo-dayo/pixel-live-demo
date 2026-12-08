@@ -1,0 +1,13 @@
+[Unit]
+Description=Pixel Demo Hot-Swap Virtual Camera Feeder (/dev/video0)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStartPre=/sbin/modprobe v4l2loopback devices=1 video_nr=0 card_label=PixelCamera exclusive_caps=1
+ExecStart=/opt/pixel-demo/venv/bin/python /opt/pixel-demo/app/camera_feeder.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

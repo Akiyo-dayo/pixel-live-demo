@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pixel Live Demo Studio · 线上实机演示台</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #131823;
+    --panel2: #19202e;
+    --border: rgba(255,255,255,0.08);
+    --text: #e6ecf5;
+    --muted: #8b97ad;
+    --accent: #4c8dff;
+    --accent2: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 20% 0%, #162038 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(11,14,20,0.85);
+    backdrop-filter: blur(12px);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent2); box-shadow: 0 0 10px var(--accent2); }
+  .pill-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pill {
+    font-size: 12px; padding: 4px 10px; border-radius: 999px;
+    background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .pill.ok { color: #86efac; border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.1); }
+  .pill.info { color: #93c5fd; border-color: rgba(76,141,255,0.35); background: rgba(76,141,255,0.1); }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 420px 1fr;
+    gap: 20px;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 18px 20px 30px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  /* Left: Pixel Bezel */
+  .phone-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    position: sticky;
+    top: 68px;
+  }
+  .pixel-bezel {
+    width: 374px;
+    padding: 14px 12px 16px;
+    border-radius: 38px;
+    background: linear-gradient(145deg, #272c38, #141821);
+    border: 2px solid rgba(255,255,255,0.14);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.18);
+    position: relative;
+  }
+  .punch-hole {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: #05070a;
+    border: 1px solid rgba(255,255,255,0.08);
+    position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+    z-index: 5; pointer-events: none;
+  }
+  .screen-wrap {
+    width: 346px;
+    height: 768px;
+    border-radius: 26px;
+    overflow: hidden;
+    background: #000;
+    position: relative;
+    user-select: none;
+    touch-action: none;
+    cursor: pointer;
+  }
+  #screenCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #05070b;
+  }
+  .screen-overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.55);
+    font-size: 13px; color: #cbd5e1;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .screen-overlay.hidden { opacity: 0; }
+
+  .nav-bar {
+    display: flex; gap: 6px; width: 374px; justify-content: space-between;
+  }
+  .nav-btn {
+    flex: 1; padding: 8px 6px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); font-size: 12px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .nav-btn:hover { background: var(--panel2); border-color: rgba(76,141,255,0.45); }
+  .quick-apps {
+    display: flex; flex-wrap: wrap; gap: 6px; width: 374px;
+  }
+  .app-chip {
+    font-size: 12px; padding: 5px 10px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--border);
+    color: #cbd5e1; cursor: pointer;
+  }
+  .app-chip:hover { border-color: var(--accent); color: #fff; }
+
+  .text-send-row {
+    display: flex; gap: 6px; width: 374px;
+  }
+
+  /* Right: Control Studio */
+  .studio {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.35);
+  }
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.02);
+    overflow-x: auto;
+  }
+  .tab {
+    padding: 14px 18px;
+    font-size: 14px; font-weight: 600;
+    color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+  }
+  .tab.active { color: #fff; border-bottom-color: var(--accent); background: rgba(76,141,255,0.08); }
+  .tab-body { padding: 20px; display: none; }
+  .tab-body.active { display: block; }
+
+  .card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card h3 { margin: 0 0 12px; font-size: 14px; color: #f1f5f9; display: flex; align-items: center; justify-content: space-between; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  @media (max-width: 680px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  input, select, textarea {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: #0d121b;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  button.primary {
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: #fff; border: none; padding: 9px 16px;
+    border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer;
+  }
+  button.primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  button.secondary {
+    background: rgba(255,255,255,0.06);
+    color: var(--text); border: 1px solid var(--border);
+    padding: 8px 13px; border-radius: 9px; font-size: 12px; cursor: pointer;
+  }
+  button.secondary:hover { border-color: rgba(255,255,255,0.22); }
+  button.green {
+    background: linear-gradient(135deg, #22c55e, #16a34a);
+    color: #fff; border: none; padding: 9px 16px;
+    border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer;
+  }
+
+  .kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .kv {
+    background: #0d121b; border: 1px solid var(--border);
+    border-radius: 9px; padding: 9px 11px;
+  }
+  .kv .k { font-size: 11px; color: var(--muted); }
+  .kv .v { font-size: 13px; font-weight: 600; margin-top: 3px; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+
+  .sms-list { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .sms-item {
+    padding: 10px 12px; border-radius: 10px;
+    background: #0d121b; border: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .sms-item.inbound { border-left: 3px solid var(--accent2); }
+  .sms-item.outbound { border-left: 3px solid var(--accent); }
+  .sms-meta { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .sms-body { color: #f8fafc; white-space: pre-wrap; word-break: break-word; }
+
+  .dropzone {
+    border: 2px dashed rgba(76,141,255,0.45);
+    border-radius: 12px;
+    padding: 20px;
+    text-align: center;
+    background: rgba(76,141,255,0.05);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .dropzone:hover, .dropzone.drag { background: rgba(76,141,255,0.12); }
+  .cam-preview {
+    width: 100%; max-width: 340px; border-radius: 10px;
+    border: 1px solid var(--border); background: #fff; display: block;
+  }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; z-index: 99;
+    background: #1e293b; border: 1px solid rgba(76,141,255,0.5);
+    color: #fff; padding: 10px 16px; border-radius: 10px;
+    font-size: 13px; box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    display: none;
+  }
+
+  /* Login modal */
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(5,7,11,0.88); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-bg.show { display: flex; }
+  .modal-box {
+    width: 360px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span class="dot" id="statusDot"></span>
+      <span>Pixel Live Demo Studio</span>
+      <span class="pill info" id="topCarrier">T-Mobile · LTE</span>
+      <span class="pill ok" id="topPhone">+1 (415) 555-0199</span>
+    </div>
+    <div class="pill-row">
+      <span class="pill" id="topFps">Stream: 连接中...</span>
+      <span class="pill" id="topGms">GMS: 检测中</span>
+      <button class="secondary" onclick="refreshStatus()">刷新状态</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <!-- LEFT: Interactive Pixel Screen -->
+    <div class="phone-col">
+      <div class="pixel-bezel">
+        <div class="punch-hole"></div>
+        <div class="screen-wrap" id="screenWrap">
+          <canvas id="screenCanvas" width="450" height="1000"></canvas>
+          <div class="screen-overlay" id="screenOverlay">正在连接 Pixel 实时画面...</div>
+        </div>
+      </div>
+
+      <div class="nav-bar">
+        <button class="nav-btn" onclick="sendKey('back')">◀ 返回</button>
+        <button class="nav-btn" onclick="sendKey('home')">● 主页</button>
+        <button class="nav-btn" onclick="sendKey('recents')">■ 多任务</button>
+        <button class="nav-btn" onclick="sendKey('power')">⏻ 电源</button>
+        <button class="nav-btn" onclick="downloadShot()">📷 截图</button>
+      </div>
+
+      <div class="text-send-row">
+        <input id="quickText" placeholder="粘贴到手机 / 或点右侧「读取」把手机复制的内容取回电脑..." onkeydown="if(event.key==='Enter') sendQuickText('paste')" />
+        <button class="secondary" onclick="sendQuickText('paste')" title="通过原生剪贴板无截断秒粘贴到手机">粘贴</button>
+        <button class="secondary" onclick="sendQuickText('type')" title="分段逐字键入（适用于少数禁用粘贴的密码框）">逐字</button>
+        <button class="secondary" onclick="pullClipboard()" title="读取手机当前剪贴板并复制到电脑">📋读取</button>
+        <button class="secondary" onclick="sendKey('enter')" title="回车确认">↵</button>
+      </div>
+
+      <div class="quick-apps">
+        <button class="app-chip" onclick="launchApp('playstore')">▶ Play 商店</button>
+        <button class="app-chip" onclick="launchApp('messages')">💬 短信</button>
+        <button class="app-chip" onclick="launchApp('camera')">📷 相机</button>
+        <button class="app-chip" onclick="launchApp('settings')">⚙ 设置</button>
+        <button class="app-chip" onclick="launchApp('chrome')">🌐 Chrome</button>
+        <button class="app-chip" onclick="launchApp('authenticator')">🔐 谷歌验证器</button>
+      </div>
+    </div>
+
+    <!-- RIGHT: Control Studio -->
+    <div class="studio">
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab(0)">📶 美国号码与运营商</div>
+        <div class="tab" onclick="switchTab(1)">💬 短信双向转发</div>
+        <div class="tab" onclick="switchTab(2)">📷 扫码摄像头注入</div>
+        <div class="tab" onclick="switchTab(3)">📱 设备码与过验状态</div>
+      </div>
+
+      <!-- TAB 0: Carrier & US Phone -->
+      <div class="tab-body active" id="tab0">
+        <div class="card">
+          <h3>
+            <span>美国手机号 → 自动模拟已连接运营商</span>
+            <span style="display:flex;gap:6px;">
+              <button class="secondary" onclick="fillPreset('+14155550199','tmobile')">加州 T-Mobile</button>
+              <button class="secondary" onclick="fillPreset('+12125550188','verizon')">纽约 Verizon</button>
+              <button class="secondary" onclick="fillPreset('+12145550166','att')">德州 AT&T</button>
+            </span>
+          </h3>
+          <div class="grid2" style="margin-bottom:12px;">
+            <div>
+              <label>美国手机号 (+1 或 10 位号码)</label>
+              <input id="phoneInput" value="+14155550199" oninput="previewCarrier()" placeholder="+1 415 555 0199" />
+            </div>
+            <div>
+              <label>运营商选择（留空则按号段自动匹配）</label>
+              <select id="carrierSelect" onchange="previewCarrier()">
+                <option value="">自动按美国区号匹配</option>
+                <option value="tmobile">T-Mobile US (310260)</option>
+                <option value="att">AT&amp;T Mobility (310410)</option>
+                <option value="verizon">Verizon Wireless (311480)</option>
+                <option value="mint">Mint Mobile (310240)</option>
+                <option value="boost">Boost Mobile (313340)</option>
+                <option value="uscellular">UScellular (311580)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid2" style="margin-bottom:12px;">
+            <div>
+              <label>网络制式</label>
+              <select id="netModeSelect">
+                <option value="5G">5G NR</option>
+                <option value="LTE" selected>4G LTE</option>
+                <option value="HSPA">3G HSPA</option>
+              </select>
+            </div>
+            <div>
+              <label>信号强度格数（可随时热调）</label>
+              <select id="signalSelect">
+                <option value="4" selected>4 格（满格）</option>
+                <option value="3">3 格（良好）</option>
+                <option value="2">2 格（中等）</option>
+                <option value="1">1 格（较弱）</option>
+                <option value="0">0 格（无信号）</option>
+              </select>
+            </div>
+          </div>
+          <div class="kv-grid" id="carrierPreviewBox" style="margin-bottom:14px;">
+            <div class="kv"><div class="k">归属地区</div><div class="v" id="pvRegion">San Francisco, CA</div></div>
+            <div class="kv"><div class="k">运营商 &amp; MCC/MNC</div><div class="v" id="pvCarrier">T-Mobile (310260)</div></div>
+            <div class="kv"><div class="k">生成 IMSI</div><div class="v" id="pvImsi">-</div></div>
+            <div class="kv"><div class="k">生成 ICCID</div><div class="v" id="pvIccid">-</div></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button class="primary" id="applyCarrierBtn" onclick="applyCarrier()">写入虚拟 SIM 并重启生效（约 25 秒）</button>
+            <button class="secondary" onclick="applySignalOnly()">仅实时调节信号格数（免重启）</button>
+            <button class="secondary" id="noSimBtn" onclick="toggleNoSim(true)" style="border-color:rgba(245,158,11,0.5);color:#fcd34d;">关闭虚拟 SIM（纯 Wi-Fi 无卡 · 秒切）</button>
+            <button class="secondary" onclick="toggleNoSim(false)" style="border-color:rgba(34,197,94,0.45);color:#86efac;">恢复虚拟 SIM 信号（秒切）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 1: Bidirectional SMS Bridge -->
+      <div class="tab-body" id="tab1">
+        <div class="card">
+          <h3>
+            <span>① 模拟外部平台 → 推送短信到虚拟 Pixel（收短信）</span>
+            <button class="secondary" onclick="fillOtpSample()">填入谷歌验证码模板</button>
+          </h3>
+          <div class="grid2" style="margin-bottom:10px;">
+            <div>
+              <label>发件人号码 / 短码</label>
+              <input id="smsSender" value="+122000" placeholder="+14155550100 或 22000" />
+            </div>
+            <div>
+              <label>短信正文</label>
+              <input id="smsBody" value="G-639184 is your Google verification code." placeholder="输入要推送给虚拟 Pixel 的短信..." />
+            </div>
+          </div>
+          <button class="green" onclick="sendInboundSms()">立即注入到 Pixel 系统短信箱</button>
+        </div>
+
+        <div class="card">
+          <h3><span>② 外部短信平台 Webhook 配置（Pixel 外发短信自动转发目标）</span></h3>
+          <div class="grid2" style="margin-bottom:10px;">
+            <div>
+              <label>外发短信转发 Webhook URL（默认接内置模拟平台）</label>
+              <input id="webhookUrl" value="https://127.0.0.1:8443/api/mock-platform/receive" />
+            </div>
+            <div>
+              <label>Webhook Secret（请求头 X-Pixel-Webhook-Secret）</label>
+              <input id="webhookSecret" value="pixel-demo-webhook-secret" />
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button class="primary" onclick="saveWebhookConfig()">保存转发配置</button>
+            <span style="font-size:12px;color:var(--muted);">收短信外部回调接口：<code style="color:#93c5fd;">POST /api/sms/webhook/inbound</code></span>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card" style="margin-bottom:0;">
+            <h3><span>短信收发时间线</span><button class="secondary" onclick="loadSmsHistory()">刷新</button></h3>
+            <div class="sms-list" id="smsHistoryList"></div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <h3><span>模拟外部平台收到的外发转发</span></h3>
+            <div class="sms-list" id="mockReceivedList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Virtual Camera & QR Injection -->
+      <div class="tab-body" id="tab2">
+        <div class="grid2">
+          <div>
+            <div class="card">
+              <h3><span>方式 A：上传任意二维码图片注入相机</span></h3>
+              <div class="dropzone" id="dropzone" onclick="document.getElementById('qrFile').click()">
+                <div style="font-size:14px;font-weight:600;margin-bottom:4px;">点击选择或拖拽二维码图片到这里</div>
+                <div style="font-size:12px;color:var(--muted);">支持 PNG / JPG / WEBP，毫秒级热切换 `/dev/video0`，不断流</div>
+                <input type="file" id="qrFile" accept="image/*" style="display:none" onchange="uploadQrFile(this.files[0])" />
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>
+                <span>方式 B：粘贴内容现场生成二维码注入</span>
+                <button class="secondary" onclick="fillAuthQr()">测试谷歌验证器 2FA</button>
+              </h3>
+              <textarea id="qrText" rows="3" placeholder="粘贴链接、文本或 otpauth://totp/..."></textarea>
+              <div style="margin-top:10px;display:flex;gap:8px;">
+                <button class="primary" onclick="generateQr()">生成并推送到虚拟摄像头</button>
+                <button class="secondary" onclick="launchApp('camera')">打开 Pixel 相机</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3><span>当前虚拟摄像头画面（/dev/video0）</span></h3>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+              <img id="camPreview" class="cam-preview" src="/api/camera/current.png" alt="Camera Feed" />
+              <div style="font-size:12px;color:var(--muted);text-align:center;">
+                画面已自动添加白边居中适配 1280×720，便于 Google Authenticator、相机与第三方 App 秒扫识别。
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Device Info & Verification -->
+      <div class="tab-body" id="tab3">
+        <div class="card">
+          <h3><span>Pixel 实时设备码与过验基线</span><button class="secondary" onclick="refreshStatus()">重新采集</button></h3>
+          <div class="kv-grid" id="deviceKvGrid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="modal-bg" id="loginModal">
+    <div class="modal-box">
+      <h3 style="margin-top:0;">Pixel Live Demo 访问验证</h3>
+      <p style="font-size:13px;color:var(--muted);">请输入控制台访问口令（或使用带 <code>?token=</code> 的免密链接打开）。</p>
+      <input id="loginTokenInput" type="password" placeholder="输入访问口令..." onkeydown="if(event.key==='Enter') doLogin()" />
+      <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+        <button class="primary" onclick="doLogin()">进入控制台</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const canvas = document.getElementById('screenCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('screenOverlay');
+let wsScreen = null;
+let wsEvents = null;
+let frameCount = 0;
+let lastFpsTs = performance.now();
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+function switchTab(idx) {
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  document.querySelectorAll('.tab-body').forEach((b, i) => b.classList.toggle('active', i === idx));
+  if (idx === 1) loadSmsHistory();
+  if (idx === 2) refreshCameraPreview();
+  if (idx === 3) refreshStatus();
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  if (res.status === 401) {
+    document.getElementById('loginModal').classList.add('show');
+    throw new Error('需要验证口令');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+  return data;
+}
+
+async function doLogin() {
+  const tok = document.getElementById('loginTokenInput').value.trim();
+  if (!tok) return;
+  try {
+    await api('/api/auth/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token: tok}),
+    });
+    document.getElementById('loginModal').classList.remove('show');
+    bootApp();
+  } catch (e) { toast('口令错误: ' + e.message); }
+}
+
+// ---------- Screen WebSocket & Pointer Handling ----------
+function connectScreenWs() {
+  if (wsScreen) { try { wsScreen.close(); } catch {} }
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  wsScreen = new WebSocket(`${proto}://${location.host}/ws/screen`);
+  wsScreen.binaryType = 'blob';
+  wsScreen.onopen = () => {
+    overlay.textContent = '等待首帧画面...';
+  };
+  wsScreen.onmessage = async (ev) => {
+    try {
+      const bmp = await createImageBitmap(ev.data);
+      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+      }
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      overlay.classList.add('hidden');
+      frameCount++;
+      const now = performance.now();
+      if (now - lastFpsTs >= 1500) {
+        const fps = (frameCount * 1000 / (now - lastFpsTs)).toFixed(1);
+        document.getElementById('topFps').textContent = `实时流 ${fps} fps`;
+        frameCount = 0;
+        lastFpsTs = now;
+      }
+    } catch {}
+  };
+  wsScreen.onclose = (ev) => {
+    if (ev.code === 4401) {
+      document.getElementById('loginModal').classList.add('show');
+      return;
+    }
+    overlay.classList.remove('hidden');
+    overlay.textContent = '画面重连中...';
+    document.getElementById('topFps').textContent = '重连中...';
+    setTimeout(connectScreenWs, 2000);
+  };
+}
+
+function connectEventsWs() {
+  if (wsEvents) { try { wsEvents.close(); } catch {} }
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  wsEvents = new WebSocket(`${proto}://${location.host}/ws/events`);
+  wsEvents.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'sms_inbound') { toast('已收到下行短信: ' + msg.entry.from); loadSmsHistory(); }
+    if (msg.type === 'sms_outbound') { toast('已捕获 Pixel 外发短信并转发 Webhook!'); loadSmsHistory(); }
+    if (msg.type === 'mock_webhook_received') { loadSmsHistory(); }
+    if (msg.type === 'camera_updated') { refreshCameraPreview(); }
+    if (msg.type === 'carrier_updated' || msg.type === 'signal_updated') { refreshStatus(); }
+    if (msg.type === 'clipboard_changed' && msg.text) {
+      const el = document.getElementById('quickText');
+      if (document.activeElement !== el) el.value = msg.text;
+      copyToPcClipboard(msg.text, true);
+    }
+  };
+  wsEvents.onclose = () => setTimeout(connectEventsWs, 3000);
+}
+
+// Real-time capacitive touch via Emulator gRPC sendMouse (<2ms latency!)
+let isPointerDown = false;
+let lastMoveTs = 0;
+function getNormCoords(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+  };
+}
+const wrap = document.getElementById('screenWrap');
+wrap.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  wrap.setPointerCapture(e.pointerId);
+  if (!wsScreen || wsScreen.readyState !== 1) return;
+  isPointerDown = true;
+  const pt = getNormCoords(e);
+  wsScreen.send(JSON.stringify({ type: 'mouse', x: pt.x, y: pt.y, buttons: 1 }));
+});
+wrap.addEventListener('pointermove', (e) => {
+  if (!isPointerDown || !wsScreen || wsScreen.readyState !== 1) return;
+  const now = performance.now();
+  if (now - lastMoveTs < 24) return;
+  lastMoveTs = now;
+  const pt = getNormCoords(e);
+  wsScreen.send(JSON.stringify({ type: 'mouse', x: pt.x, y: pt.y, buttons: 1 }));
+});
+function releasePointer(e) {
+  if (!isPointerDown) return;
+  isPointerDown = false;
+  if (!wsScreen || wsScreen.readyState !== 1) return;
+  const pt = getNormCoords(e);
+  wsScreen.send(JSON.stringify({ type: 'mouse', x: pt.x, y: pt.y, buttons: 0 }));
+}
+wrap.addEventListener('pointerup', releasePointer);
+wrap.addEventListener('pointercancel', releasePointer);
+wrap.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (!wsScreen || wsScreen.readyState !== 1) return;
+  const down = e.deltaY > 0;
+  wsScreen.send(JSON.stringify({
+    type: 'swipe',
+    x1: 0.5, y1: down ? 0.68 : 0.32,
+    x2: 0.5, y2: down ? 0.32 : 0.68,
+    duration: 200
+  }));
+}, { passive: false });
+
+async function sendKey(k) {
+  try { await api('/api/device/key', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({key: k}) }); }
+  catch (e) { toast(e.message); }
+}
+async function copyToPcClipboard(text, silentFail = false) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`已同步到电脑剪贴板（${text.length} 字符）`);
+    return true;
+  } catch {
+    // Fallback via temporary textarea for browsers that restrict async clipboard writes
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) {
+        toast(`已同步到电脑剪贴板（${text.length} 字符）`);
+        return true;
+      }
+    } catch {}
+    if (!silentFail) toast('已读取到输入框，请直接 Ctrl+C 复制');
+    return false;
+  }
+}
+async function pullClipboard() {
+  try {
+    const res = await api('/api/device/clipboard');
+    if (!res.text) return toast('手机剪贴板当前为空');
+    const el = document.getElementById('quickText');
+    el.value = res.text;
+    el.focus();
+    el.select();
+    await copyToPcClipboard(res.text, false);
+  } catch (e) { toast('读取剪贴板失败: ' + e.message); }
+}
+async function sendQuickText(mode = 'paste') {
+  const el = document.getElementById('quickText');
+  const txt = el.value;
+  if (!txt) return;
+  try {
+    const res = await api('/api/device/text', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({text: txt, mode})
+    });
+    el.value = '';
+    toast(mode === 'paste'
+      ? `已完整粘贴 ${res.length} 字符（同时已写入手机剪贴板）`
+      : `已分段逐字输入 ${res.length} 字符`);
+  } catch (e) { toast(e.message); }
+}
+async function launchApp(name) {
+  try {
+    await api('/api/device/launch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({app: name}) });
+    toast('已启动 ' + name);
+  } catch (e) { toast(e.message); }
+}
+function downloadShot() {
+  window.open('/api/device/screenshot?ts=' + Date.now(), '_blank');
+}
+
+// ---------- Carrier ----------
+function fillPreset(phone, carrier) {
+  document.getElementById('phoneInput').value = phone;
+  document.getElementById('carrierSelect').value = carrier;
+  previewCarrier();
+}
+async function previewCarrier() {
+  const phone = document.getElementById('phoneInput').value.trim();
+  const carrier = document.getElementById('carrierSelect').value;
+  if (!phone) return;
+  try {
+    const r = await api('/api/carrier/preview', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ phone, carrier: carrier || null }),
+    });
+    document.getElementById('pvRegion').textContent = `${r.city}, ${r.state} (${r.pretty})`;
+    document.getElementById('pvCarrier').textContent = `${r.carrier.name} (${r.carrier.numeric})`;
+    document.getElementById('pvImsi').textContent = r.imsi;
+    document.getElementById('pvIccid').textContent = r.iccid;
+  } catch {}
+}
+async function applyCarrier() {
+  const btn = document.getElementById('applyCarrierBtn');
+  btn.disabled = true;
+  btn.textContent = '正在写入虚拟基带并重启 Pixel（约 30 秒）...';
+  try {
+    const res = await api('/api/carrier/apply', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        phone: document.getElementById('phoneInput').value.trim(),
+        carrier: document.getElementById('carrierSelect').value || null,
+        network_mode: document.getElementById('netModeSelect').value,
+        signal_level: parseInt(document.getElementById('signalSelect').value, 10),
+        restart_avd: true,
+      }),
+    });
+    toast(`已切换为 ${res.profile.carrier.alpha_long} (${res.profile.pretty})，重启耗时 ${res.profile.boot_secs}s`);
+    await refreshStatus();
+  } catch (e) {
+    toast('切换失败: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '写入虚拟 SIM 并重启生效（约 30 秒）';
+  }
+}
+async function toggleNoSim(noSim) {
+  const btn = document.getElementById('noSimBtn');
+  btn.disabled = true;
+  try {
+    await api('/api/carrier/nosim', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ no_sim: noSim, restart_avd: false }),
+    });
+    toast(noSim ? '已关闭虚拟 SIM（纯 Wi-Fi 无卡模式，免重启秒生效）' : '已恢复虚拟 SIM 蜂窝信号');
+    await refreshStatus();
+  } catch (e) {
+    toast('切换失败: ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+async function applySignalOnly() {
+  try {
+    const lvl = parseInt(document.getElementById('signalSelect').value, 10);
+    await api('/api/carrier/signal', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ signal_level: lvl, data_state: 'home' }),
+    });
+    toast(`信号强度已实时设为 ${lvl} 格`);
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- SMS ----------
+function fillOtpSample() {
+  const code = Math.floor(100000 + Math.random() * 900000);
+  document.getElementById('smsSender').value = '22000';
+  document.getElementById('smsBody').value = `G-${code} is your Google verification code.`;
+}
+async function sendInboundSms() {
+  try {
+    const res = await api('/api/sms/inbound', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        sender: document.getElementById('smsSender').value.trim(),
+        body: document.getElementById('smsBody').value.trim(),
+      }),
+    });
+    toast('下行短信已送达 Pixel 系统收件箱！');
+    loadSmsHistory();
+  } catch (e) { toast('注入失败: ' + e.message); }
+}
+async function saveWebhookConfig() {
+  try {
+    await api('/api/sms/webhook-config', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        webhook_url: document.getElementById('webhookUrl').value.trim(),
+        webhook_secret: document.getElementById('webhookSecret').value.trim(),
+      }),
+    });
+    toast('外发短信 Webhook 转发地址已保存');
+  } catch (e) { toast(e.message); }
+}
+async function loadSmsHistory() {
+  try {
+    const d = await api('/api/sms/history');
+    document.getElementById('webhookUrl').value = d.webhook_url || '';
+    document.getElementById('webhookSecret').value = d.webhook_secret || '';
+
+    const listEl = document.getElementById('smsHistoryList');
+    if (!d.history.length) {
+      listEl.innerHTML = '<div style="font-size:12px;color:var(--muted);">暂无短信记录</div>';
+    } else {
+      listEl.innerHTML = d.history.map(m => {
+        const t = new Date(m.timestamp).toLocaleTimeString();
+        const tag = m.direction === 'inbound' ? '⬇ 收短信 (平台→Pixel)' : '⬆ 发短信 (Pixel→平台)';
+        return `<div class="sms-item ${m.direction}">
+          <div class="sms-meta"><span>${tag} · ${m.from} → ${m.to}</span><span>${t} · ${m.status}</span></div>
+          <div class="sms-body">${escapeHtml(m.body)}</div>
+        </div>`;
+      }).join('');
+    }
+
+    const mockEl = document.getElementById('mockReceivedList');
+    if (!d.mock_platform_received.length) {
+      mockEl.innerHTML = '<div style="font-size:12px;color:var(--muted);">在 Pixel 短信 App 中发送任意短信，此处将实时显示转发到的 Webhook JSON。</div>';
+    } else {
+      mockEl.innerHTML = d.mock_platform_received.map(r => {
+        const t = new Date(r.received_at).toLocaleTimeString();
+        return `<div class="sms-item outbound">
+          <div class="sms-meta"><span>Mock 平台已签收 HTTP 200</span><span>${t}</span></div>
+          <pre style="margin:0;font-size:11px;color:#93c5fd;white-space:pre-wrap;">${escapeHtml(JSON.stringify(r.payload, null, 2))}</pre>
+        </div>`;
+      }).join('');
+    }
+  } catch {}
+}
+
+// ---------- Camera / QR ----------
+function refreshCameraPreview() {
+  document.getElementById('camPreview').src = '/api/camera/current.png?t=' + Date.now();
+}
+function fillAuthQr() {
+  document.getElementById('qrText').value = 'otpauth://totp/Google:demo@pixel.local?secret=JBSWY3DPEHPK3PXP&issuer=Google';
+}
+async function generateQr() {
+  const content = document.getElementById('qrText').value.trim();
+  if (!content) return toast('请先输入二维码内容');
+  try {
+    await api('/api/camera/qr', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ content }),
+    });
+    refreshCameraPreview();
+    toast('二维码已实时推送至虚拟摄像头 /dev/video0');
+  } catch (e) { toast(e.message); }
+}
+async function uploadQrFile(file) {
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    await api('/api/camera/upload', { method: 'POST', body: fd });
+    refreshCameraPreview();
+    toast('图片已实时注入虚拟摄像头 /dev/video0');
+  } catch (e) { toast('上传失败: ' + e.message); }
+}
+const dz = document.getElementById('dropzone');
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', (e) => {
+  e.preventDefault(); dz.classList.remove('drag');
+  if (e.dataTransfer.files[0]) uploadQrFile(e.dataTransfer.files[0]);
+});
+
+// ---------- Status ----------
+async function refreshStatus() {
+  try {
+    const d = await api('/api/status');
+    const dev = d.device;
+    const p = d.profile;
+    document.getElementById('topPhone').textContent = p.pretty;
+    document.getElementById('topCarrier').textContent = `${dev.operator_alpha || p.carrier.alpha_long} · ${dev.network_type || p.network_mode}`;
+    document.getElementById('topGms').textContent = (dev.gms_installed && dev.play_store_installed) ? 'GMS + Play 就绪' : 'GMS 未就绪';
+    document.getElementById('topGms').className = 'pill ' + (dev.gms_installed ? 'ok' : '');
+    document.getElementById('statusDot').style.background = dev.online ? '#22c55e' : '#ef4444';
+
+    document.getElementById('phoneInput').value = p.e164;
+    document.getElementById('carrierSelect').value = p.carrier_code;
+    document.getElementById('netModeSelect').value = p.network_mode;
+    document.getElementById('signalSelect').value = String(p.signal_level);
+    previewCarrier();
+
+    const rows = [
+      ['设备在线状态', dev.online ? 'ONLINE (KVM)' : 'OFFLINE'],
+      ['Android 版本', 'Android ' + (dev.android_version || '-')],
+      ['IMEI (Telephony)', dev.imei || '-'],
+      ['Android ID', dev.android_id || '-'],
+      ['序列号 (Serial)', dev.serialno || '-'],
+      ['CPU ABI (含 ARM64 转译)', dev.abi_list || '-'],
+      ['当前运营商 / MCCMNC', `${dev.operator_alpha || '-'} (${dev.operator_numeric || '-'})`],
+      ['SIM 状态 / 制式', `${dev.sim_state || '-'} · ${dev.network_type || '-'}`],
+      ['IMSI (模拟 SIM)', p.imsi],
+      ['ICCID (模拟 SIM)', p.iccid],
+      ['GMS / Google Play', (dev.gms_installed ? '✅ GMS ' : '❌ ') + (dev.play_store_installed ? '✅ Play Store' : '❌')],
+      ['虚拟摄像头', dev.camera_count > 0 ? `✅ ${dev.camera_count} 个已挂载 (/dev/video0)` : '❌ 未检测到'],
+      ['本机模拟美国号码', p.pretty],
+      ['电池电量', (dev.battery_level ?? '-') + '%'],
+    ];
+    document.getElementById('deviceKvGrid').innerHTML = rows
+      .map(([k, v]) => `<div class="kv"><div class="k">${k}</div><div class="v">${escapeHtml(String(v))}</div></div>`)
+      .join('');
+  } catch {}
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function bootApp() {
+  const chk = await fetch('/api/auth/check').then(r => r.json()).catch(() => ({authenticated:false}));
+  if (!chk.authenticated) {
+    document.getElementById('loginModal').classList.add('show');
+    return;
+  }
+  connectScreenWs();
+  connectEventsWs();
+  refreshStatus();
+  loadSmsHistory();
+}
+bootApp();
+</script>
+</body>
+</html>

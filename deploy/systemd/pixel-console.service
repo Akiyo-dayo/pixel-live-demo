@@ -1,0 +1,16 @@
+[Unit]
+Description=Pixel Live Demo Web Console & API (:8443 HTTPS/WSS)
+After=network-online.target pixel-avd.service pixel-camera.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pixel-demo/app
+EnvironmentFile=/opt/pixel-demo/auth.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/pixel-demo/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8443 --ssl-keyfile /opt/pixel-demo/certs/server.key --ssl-certfile /opt/pixel-demo/certs/server.crt --ws-ping-interval 20 --ws-ping-timeout 20
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
