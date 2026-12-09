@@ -7,6 +7,9 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
 export HOME="${HOME:-/root}"
 
 source /opt/pixel-demo/avd_env.conf 2>/dev/null || true
+AVD_NAME="${AVD_NAME:-pixel_demo}"
+AVD_MEMORY="${AVD_MEMORY:-6144}"
+AVD_CORES="${AVD_CORES:-4}"
 PHONE_NUMBER="${PHONE_NUMBER:-14155550199}"
 NO_SIM="${NO_SIM:-0}"
 
@@ -20,14 +23,14 @@ else
 fi
 
 exec "$ANDROID_HOME/emulator/emulator" \
-  -avd pixel_demo \
+  -avd "${AVD_NAME}" \
   -no-window \
   -no-audio \
   -no-boot-anim \
   -no-snapshot \
   -gpu swiftshader_indirect \
-  -memory 6144 \
-  -cores 4 \
+  -memory "${AVD_MEMORY}" \
+  -cores "${AVD_CORES}" \
   -camera-back webcam0 \
   -camera-front webcam0 \
   "${SIM_ARGS[@]}" \

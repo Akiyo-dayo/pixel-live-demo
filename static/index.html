@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Pixel Live Demo Studio · 线上实机演示台</title>
+<title>Android Live Demo Studio · 多机型线上实机演示台</title>
 <style>
   :root {
     --bg: #0b0e14;
@@ -32,13 +32,15 @@
     justify-content: space-between;
     padding: 12px 20px;
     border-bottom: 1px solid var(--border);
-    background: rgba(11,14,20,0.85);
+    background: rgba(11,14,20,0.88);
     backdrop-filter: blur(12px);
     position: sticky;
     top: 0;
     z-index: 20;
+    gap: 10px;
+    flex-wrap: wrap;
   }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; flex-wrap: wrap; }
   .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent2); box-shadow: 0 0 10px var(--accent2); }
   .pill-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .pill {
@@ -47,12 +49,14 @@
   }
   .pill.ok { color: #86efac; border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.1); }
   .pill.info { color: #93c5fd; border-color: rgba(76,141,255,0.35); background: rgba(76,141,255,0.1); }
+  .pill.warn { color: #fcd34d; border-color: rgba(245,158,11,0.38); background: rgba(245,158,11,0.12); }
+  .pill.xiaomi { color: #fdba74; border-color: rgba(255,105,0,0.45); background: rgba(255,105,0,0.14); }
 
   .layout {
     display: grid;
     grid-template-columns: 420px 1fr;
     gap: 20px;
-    max-width: 1440px;
+    max-width: 1480px;
     margin: 0 auto;
     padding: 18px 20px 30px;
     align-items: start;
@@ -61,7 +65,7 @@
     .layout { grid-template-columns: 1fr; }
   }
 
-  /* Left: Pixel Bezel */
+  /* Left: Dynamic Device Bezel */
   .phone-col {
     display: flex;
     flex-direction: column;
@@ -70,7 +74,7 @@
     position: sticky;
     top: 68px;
   }
-  .pixel-bezel {
+  .device-bezel {
     width: 374px;
     padding: 14px 12px 16px;
     border-radius: 38px;
@@ -78,6 +82,38 @@
     border: 2px solid rgba(255,255,255,0.14);
     box-shadow: 0 24px 60px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.18);
     position: relative;
+    transition: border-radius 0.25s, border-color 0.25s, box-shadow 0.25s;
+  }
+  .device-bezel.bezel-xiaomi {
+    border-radius: 34px;
+    background: linear-gradient(145deg, #2a2422, #121114);
+    border-color: rgba(255,105,0,0.42);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.7), 0 0 28px rgba(255,105,0,0.14);
+  }
+  .device-bezel.bezel-redmi {
+    border-radius: 32px;
+    background: linear-gradient(145deg, #2b1d22, #121014);
+    border-color: rgba(239,68,68,0.42);
+  }
+  .device-bezel.bezel-samsung {
+    border-radius: 18px;
+    background: linear-gradient(145deg, #232a36, #10141c);
+    border-color: rgba(56,189,248,0.38);
+  }
+  .device-bezel.bezel-samsung .screen-wrap {
+    border-radius: 10px;
+  }
+  .bezel-badge {
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.35);
+    pointer-events: none;
+    white-space: nowrap;
   }
   .punch-hole {
     width: 12px; height: 12px; border-radius: 50%;
@@ -96,6 +132,7 @@
     user-select: none;
     touch-action: none;
     cursor: pointer;
+    transition: height 0.2s, border-radius 0.25s;
   }
   #screenCanvas {
     width: 100%;
@@ -113,9 +150,7 @@
   }
   .screen-overlay.hidden { opacity: 0; }
 
-  .nav-bar {
-    display: flex; gap: 6px; width: 374px; justify-content: space-between;
-  }
+  .nav-bar { display: flex; gap: 6px; width: 374px; justify-content: space-between; }
   .nav-btn {
     flex: 1; padding: 8px 6px; border-radius: 10px;
     background: var(--panel); border: 1px solid var(--border);
@@ -123,19 +158,14 @@
     transition: background 0.15s, border-color 0.15s;
   }
   .nav-btn:hover { background: var(--panel2); border-color: rgba(76,141,255,0.45); }
-  .quick-apps {
-    display: flex; flex-wrap: wrap; gap: 6px; width: 374px;
-  }
+  .quick-apps { display: flex; flex-wrap: wrap; gap: 6px; width: 374px; }
   .app-chip {
     font-size: 12px; padding: 5px 10px; border-radius: 8px;
     background: var(--panel); border: 1px solid var(--border);
     color: #cbd5e1; cursor: pointer;
   }
   .app-chip:hover { border-color: var(--accent); color: #fff; }
-
-  .text-send-row {
-    display: flex; gap: 6px; width: 374px;
-  }
+  .text-send-row { display: flex; gap: 6px; width: 374px; }
 
   /* Right: Control Studio */
   .studio {
@@ -152,27 +182,30 @@
     overflow-x: auto;
   }
   .tab {
-    padding: 14px 18px;
-    font-size: 14px; font-weight: 600;
+    padding: 13px 16px;
+    font-size: 13px; font-weight: 600;
     color: var(--muted); cursor: pointer;
     border-bottom: 2px solid transparent;
     white-space: nowrap;
   }
   .tab.active { color: #fff; border-bottom-color: var(--accent); background: rgba(76,141,255,0.08); }
-  .tab-body { padding: 20px; display: none; }
+  .tab-body { padding: 18px 20px; display: none; }
   .tab-body.active { display: block; }
 
   .card {
     background: var(--panel2);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 16px;
-    margin-bottom: 16px;
+    padding: 15px 16px;
+    margin-bottom: 14px;
   }
-  .card h3 { margin: 0 0 12px; font-size: 14px; color: #f1f5f9; display: flex; align-items: center; justify-content: space-between; }
+  .card h3 {
+    margin: 0 0 12px; font-size: 14px; color: #f1f5f9;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
-  @media (max-width: 680px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
 
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
   input, select, textarea {
@@ -188,20 +221,25 @@
   input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   button.primary {
     background: linear-gradient(135deg, #3b82f6, #2563eb);
-    color: #fff; border: none; padding: 9px 16px;
+    color: #fff; border: none; padding: 9px 15px;
     border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer;
   }
   button.primary:disabled { opacity: 0.55; cursor: not-allowed; }
   button.secondary {
     background: rgba(255,255,255,0.06);
     color: var(--text); border: 1px solid var(--border);
-    padding: 8px 13px; border-radius: 9px; font-size: 12px; cursor: pointer;
+    padding: 8px 12px; border-radius: 9px; font-size: 12px; cursor: pointer;
   }
-  button.secondary:hover { border-color: rgba(255,255,255,0.22); }
+  button.secondary:hover { border-color: rgba(255,255,255,0.25); }
   button.green {
     background: linear-gradient(135deg, #22c55e, #16a34a);
-    color: #fff; border: none; padding: 9px 16px;
+    color: #fff; border: none; padding: 9px 15px;
     border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer;
+  }
+  button.danger {
+    background: rgba(239,68,68,0.16);
+    color: #fca5a5; border: 1px solid rgba(239,68,68,0.4);
+    padding: 8px 12px; border-radius: 9px; font-size: 12px; cursor: pointer;
   }
 
   .kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
@@ -210,7 +248,107 @@
     border-radius: 9px; padding: 9px 11px;
   }
   .kv .k { font-size: 11px; color: var(--muted); }
-  .kv .v { font-size: 13px; font-weight: 600; margin-top: 3px; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+  .kv .v { font-size: 12.5px; font-weight: 600; margin-top: 3px; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+
+  /* Device Profile Picker */
+  .device-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .dev-card {
+    background: #0d121b;
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 12px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.12s;
+  }
+  .dev-card:hover { border-color: rgba(255,255,255,0.28); transform: translateY(-1px); }
+  .dev-card.selected { border-color: var(--accent); background: rgba(76,141,255,0.12); }
+  .dev-card.selected.brand-xiaomi { border-color: #ff6900; background: rgba(255,105,0,0.12); }
+  .dev-card .dev-name { font-size: 13px; font-weight: 700; color: #f8fafc; margin-bottom: 4px; }
+  .dev-card .dev-meta { font-size: 11px; color: var(--muted); line-height: 1.45; font-family: ui-monospace, Consolas, monospace; }
+
+  .banner {
+    padding: 10px 13px; border-radius: 10px; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;
+    border: 1px solid var(--border); background: #0d121b;
+  }
+  .banner.ok { border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.1); color: #bbf7d0; }
+  .banner.warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.1); color: #fde68a; }
+
+  /* Live Browser Window Crop Capture */
+  .crop-stage {
+    position: relative;
+    width: 100%;
+    min-height: 240px;
+    max-height: 410px;
+    background: #070a10;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+  }
+  #captureVideo {
+    max-width: 100%;
+    max-height: 410px;
+    display: none;
+    pointer-events: none;
+  }
+  .crop-placeholder {
+    text-align: center;
+    padding: 36px 20px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .crop-box {
+    position: absolute;
+    border: 2.5px solid #22c55e;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.52), inset 0 0 12px rgba(34,197,94,0.22);
+    cursor: move;
+    display: none;
+    touch-action: none;
+  }
+  .crop-box-label {
+    position: absolute;
+    top: -22px;
+    left: 0;
+    background: #22c55e;
+    color: #052e16;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .crop-handle {
+    position: absolute;
+    right: -7px;
+    bottom: -7px;
+    width: 16px;
+    height: 16px;
+    background: #22c55e;
+    border: 2px solid #052e16;
+    border-radius: 4px;
+    cursor: nwse-resize;
+  }
+
+  .cmd-box {
+    background: #080c14;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 9px 11px;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11.5px;
+    color: #93c5fd;
+    word-break: break-all;
+    margin: 8px 0;
+  }
 
   .sms-list { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
   .sms-item {
@@ -226,7 +364,7 @@
   .dropzone {
     border: 2px dashed rgba(76,141,255,0.45);
     border-radius: 12px;
-    padding: 20px;
+    padding: 16px;
     text-align: center;
     background: rgba(76,141,255,0.05);
     cursor: pointer;
@@ -234,7 +372,7 @@
   }
   .dropzone:hover, .dropzone.drag { background: rgba(76,141,255,0.12); }
   .cam-preview {
-    width: 100%; max-width: 340px; border-radius: 10px;
+    width: 100%; max-width: 320px; border-radius: 10px;
     border: 1px solid var(--border); background: #fff; display: block;
   }
   .toast {
@@ -262,11 +400,13 @@
   <div class="topbar">
     <div class="brand">
       <span class="dot" id="statusDot"></span>
-      <span>Pixel Live Demo Studio</span>
+      <span id="topBrandTitle">Android Live Demo Studio</span>
+      <span class="pill info" id="topDeviceModel">Google Pixel 7 Pro</span>
       <span class="pill info" id="topCarrier">T-Mobile · LTE</span>
       <span class="pill ok" id="topPhone">+1 (415) 555-0199</span>
     </div>
     <div class="pill-row">
+      <span class="pill" id="topCamState">相机: 静态图</span>
       <span class="pill" id="topFps">Stream: 连接中...</span>
       <span class="pill" id="topGms">GMS: 检测中</span>
       <button class="secondary" onclick="refreshStatus()">刷新状态</button>
@@ -274,14 +414,15 @@
   </div>
 
   <div class="layout">
-    <!-- LEFT: Interactive Pixel Screen -->
+    <!-- LEFT: Interactive Virtual Phone Screen -->
     <div class="phone-col">
-      <div class="pixel-bezel">
+      <div class="device-bezel bezel-pixel" id="deviceBezel">
         <div class="punch-hole"></div>
         <div class="screen-wrap" id="screenWrap">
           <canvas id="screenCanvas" width="450" height="1000"></canvas>
-          <div class="screen-overlay" id="screenOverlay">正在连接 Pixel 实时画面...</div>
+          <div class="screen-overlay" id="screenOverlay">正在连接虚拟设备实时画面...</div>
         </div>
+        <div class="bezel-badge" id="bezelBadge">GOOGLE PIXEL</div>
       </div>
 
       <div class="nav-bar">
@@ -313,21 +454,192 @@
     <!-- RIGHT: Control Studio -->
     <div class="studio">
       <div class="tabs">
-        <div class="tab active" onclick="switchTab(0)">📶 美国号码与运营商</div>
-        <div class="tab" onclick="switchTab(1)">💬 短信双向转发</div>
-        <div class="tab" onclick="switchTab(2)">📷 扫码摄像头注入</div>
-        <div class="tab" onclick="switchTab(3)">📱 设备码与过验状态</div>
+        <div class="tab active" onclick="switchTab(0)">📲 机型与系统指纹</div>
+        <div class="tab" onclick="switchTab(1)">📷 实时扫码摄像头</div>
+        <div class="tab" onclick="switchTab(2)">📶 号码与运营商</div>
+        <div class="tab" onclick="switchTab(3)">💬 短信双向转发</div>
+        <div class="tab" onclick="switchTab(4)">🔍 设备码与过验基线</div>
       </div>
 
-      <!-- TAB 0: Carrier & US Phone -->
+      <!-- TAB 0: Multi-Device Profile & Layer-2 Fingerprint Spoofing -->
       <div class="tab-body active" id="tab0">
+        <div class="banner warn" id="spoofBanner">正在检测当前虚拟机的 Magisk / resetprop 系统指纹注入能力...</div>
+
+        <div class="card">
+          <h3>
+            <span>选择目标机型（支持小米 / Redmi / Pixel / 三星）</span>
+            <span style="font-size:11px;color:var(--muted);">同步切换分辨率、外观、IMEI TAC 与系统 ro.product.* 指纹</span>
+          </h3>
+          <div class="device-grid" id="deviceProfileGrid"></div>
+
+          <div class="kv-grid" style="margin-bottom:12px;">
+            <div class="kv"><div class="k">目标品牌 / 型号 (Build.MODEL)</div><div class="v" id="pvDevModel">-</div></div>
+            <div class="kv"><div class="k">分辨率 / DPI / 内存</div><div class="v" id="pvDevScreen">-</div></div>
+            <div class="kv"><div class="k">代号 (device / product)</div><div class="v" id="pvDevCode">-</div></div>
+            <div class="kv"><div class="k">品牌 TAC 号段</div><div class="v" id="pvDevTac">-</div></div>
+          </div>
+          <div class="kv" style="margin-bottom:12px;">
+            <div class="k">目标系统指纹 (ro.build.fingerprint)</div>
+            <div class="v" id="pvDevFp">-</div>
+          </div>
+
+          <details style="margin-bottom:14px;">
+            <summary style="cursor:pointer;font-size:12.5px;color:#93c5fd;margin-bottom:8px;">⚙ 自定义覆盖参数（可选：修改任意型号/指纹/分辨率）</summary>
+            <div class="grid2" style="margin-top:8px;">
+              <div>
+                <label>自定义 Brand（留空用预设）</label>
+                <input id="ovBrand" placeholder="例如 Xiaomi" />
+              </div>
+              <div>
+                <label>自定义 Model（留空用预设）</label>
+                <input id="ovModel" placeholder="例如 23127PN0CC" />
+              </div>
+              <div>
+                <label>自定义屏幕宽度 (px)</label>
+                <input id="ovWidth" type="number" placeholder="例如 1200" />
+              </div>
+              <div>
+                <label>自定义屏幕高度 (px)</label>
+                <input id="ovHeight" type="number" placeholder="例如 2670" />
+              </div>
+            </div>
+            <div style="margin-top:8px;">
+              <label>自定义 ro.build.fingerprint（留空用预设）</label>
+              <input id="ovFingerprint" placeholder="Xiaomi/houji/houji:14/..." />
+            </div>
+          </details>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <button class="primary" id="applyDeviceBtn" onclick="applyDeviceProfile(true)">应用所选机型并重启生效（完整硬件 + 系统指纹）</button>
+            <button class="secondary" id="applyDeviceLiveBtn" onclick="applyDeviceProfile(false)">免重启热切分辨率与外观</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 1: Live Virtual Camera & Local Region QR Scanner -->
+      <div class="tab-body" id="tab1">
+        <!-- Live status & processing toolbar -->
+        <div class="card" style="padding:12px 15px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="pill" id="camLiveBadge">状态：待机（静态图）</span>
+              <span style="font-size:12px;color:var(--muted);" id="camMetaInfo">适配模式：二维码居中留白</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <select id="camFitMode" onchange="updateCameraConfig()" style="width:auto;padding:5px 8px;font-size:12px;">
+                <option value="qr_center">二维码居中留白（推荐扫码）</option>
+                <option value="fill_portrait">竖屏铺满画面</option>
+                <option value="full_frame">原始 4:3 全画面</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                <input type="checkbox" id="camEnhanceQr" onchange="updateCameraConfig()" style="width:auto;" />
+                <span>对比度增强</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                <input type="checkbox" id="camInvert" onchange="updateCameraConfig()" style="width:auto;" />
+                <span>暗色反色</span>
+              </label>
+              <button class="secondary" onclick="launchApp('camera')">打开手机相机</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div>
+            <!-- Method A: Browser Window / Screen Region Crop Stream -->
+            <div class="card">
+              <h3>
+                <span>方式 A：网页连接本地窗口 + 拖动框选实时传画面（零安装）</span>
+                <span style="display:flex;gap:6px;">
+                  <button class="green" id="btnStartWinCap" onclick="startWindowCapture()">🖥 选择本地窗口/屏幕</button>
+                  <button class="danger" id="btnStopWinCap" onclick="stopWindowCapture()" style="display:none;">■ 停止推流</button>
+                </span>
+              </h3>
+
+              <div class="crop-stage" id="cropStage">
+                <div class="crop-placeholder" id="cropPlaceholder">
+                  点击上方 <b>「选择本地窗口/屏幕」</b>，选择微信、浏览器、PDF 或整个桌面；<br/>
+                  拖动下方绿色取景框盖住任意二维码，画面即毫秒级同步到虚拟手机摄像头。
+                </div>
+                <video id="captureVideo" autoplay playsinline muted></video>
+                <div class="crop-box" id="cropBox">
+                  <div class="crop-box-label" id="cropBoxLabel">拖动框选二维码</div>
+                  <div class="crop-handle" id="cropHandle" title="拖动调整取景框大小"></div>
+                </div>
+              </div>
+
+              <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap;">
+                <span style="font-size:12px;color:var(--muted);">帧率</span>
+                <select id="capFpsSelect" style="width:auto;padding:5px 8px;font-size:12px;">
+                  <option value="5">5 FPS</option>
+                  <option value="10" selected>10 FPS（推荐）</option>
+                  <option value="15">15 FPS</option>
+                </select>
+                <button class="secondary" onclick="resetCropSquare()">1:1 扫码框</button>
+                <button class="secondary" onclick="resetCropFull()">框选全画面</button>
+                <button class="secondary" id="btnPauseWinCap" onclick="togglePauseWindowCapture()">⏸ 暂停画面</button>
+                <span style="font-size:11.5px;color:#86efac;" id="winCapStats"></span>
+              </div>
+            </div>
+
+            <!-- Method B: Local Draggable Transparent Overlay Tool -->
+            <div class="card">
+              <h3>
+                <span>方式 B：本地桌面透明拖动小窗神器（置顶任意软件上方）</span>
+                <button class="secondary" onclick="downloadBridgeScript()">⬇ 下载小窗脚本</button>
+              </h3>
+              <div style="font-size:12px;color:var(--muted);line-height:1.6;">
+                在你的电脑本地运行透明镂空取景小窗，<b>直接拖到微信 / 浏览器 / PDF 二维码正上方</b>即可实时传输扫码（Windows 支持高 DPI 鼠标穿透透明框）：
+              </div>
+              <div class="cmd-box" id="bridgeCmdBox">python tools/screen_cam_bridge.py --url https://127.0.0.1:8443 --token &lt;你的访问口令&gt;</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="primary" onclick="copyBridgeCmd()">📋 复制启动命令</button>
+                <span style="font-size:11.5px;color:var(--muted);align-self:center;">依赖：<code>pip install pillow websocket-client mss</code>（或直接双击 <code>tools/start_cam_bridge.bat</code>）</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <!-- Live Virtual Camera Preview -->
+            <div class="card">
+              <h3>
+                <span>虚拟摄像头实时画面预览（/dev/video0）</span>
+                <button class="secondary" onclick="refreshCameraPreview()">手动刷新</button>
+              </h3>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+                <img id="camPreview" class="cam-preview" src="/api/camera/current.png" alt="Camera Feed" />
+                <div style="font-size:12px;color:var(--muted);text-align:center;">
+                  自动适配 640×480 竖屏裁剪安全区并保留白边，支持直接对着手机相机 / Google Authenticator / 微信扫一扫识别。
+                </div>
+              </div>
+            </div>
+
+            <!-- Method C & D: Static Upload & QR Generation -->
+            <div class="card">
+              <h3><span>方式 C：上传图片 / 现场生成二维码</span><button class="secondary" onclick="fillAuthQr()">填入 2FA 测试码</button></h3>
+              <div class="dropzone" id="dropzone" onclick="document.getElementById('qrFile').click()" style="margin-bottom:10px;">
+                <div style="font-size:13px;font-weight:600;">点击选择或拖拽二维码图片注入</div>
+                <div style="font-size:11.5px;color:var(--muted);">支持 PNG / JPG / WEBP，不断流秒切</div>
+                <input type="file" id="qrFile" accept="image/*" style="display:none" onchange="uploadQrFile(this.files[0])" />
+              </div>
+              <textarea id="qrText" rows="2" placeholder="或粘贴链接、文本、otpauth://totp/... 现场生成二维码"></textarea>
+              <div style="margin-top:8px;display:flex;gap:8px;">
+                <button class="primary" onclick="generateQr()">生成并推送到摄像头</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Carrier & US Phone -->
+      <div class="tab-body" id="tab2">
         <div class="card">
           <h3>
             <span>美国手机号 → 自动模拟已连接运营商</span>
             <span style="display:flex;gap:6px;">
               <button class="secondary" onclick="fillPreset('+14155550199','tmobile')">加州 T-Mobile</button>
               <button class="secondary" onclick="fillPreset('+12125550188','verizon')">纽约 Verizon</button>
-              <button class="secondary" onclick="fillPreset('+12145550166','att')">德州 AT&T</button>
+              <button class="secondary" onclick="fillPreset('+12145550166','att')">德州 AT&amp;T</button>
             </span>
           </h3>
           <div class="grid2" style="margin-bottom:12px;">
@@ -372,7 +684,7 @@
             <div class="kv"><div class="k">归属地区</div><div class="v" id="pvRegion">San Francisco, CA</div></div>
             <div class="kv"><div class="k">运营商 &amp; MCC/MNC</div><div class="v" id="pvCarrier">T-Mobile (310260)</div></div>
             <div class="kv"><div class="k">生成 IMSI</div><div class="v" id="pvImsi">-</div></div>
-            <div class="kv"><div class="k">生成 ICCID</div><div class="v" id="pvIccid">-</div></div>
+            <div class="kv"><div class="k">生成 ICCID / 机型 IMEI</div><div class="v" id="pvIccid">-</div></div>
           </div>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <button class="primary" id="applyCarrierBtn" onclick="applyCarrier()">写入虚拟 SIM 并重启生效（约 25 秒）</button>
@@ -383,11 +695,11 @@
         </div>
       </div>
 
-      <!-- TAB 1: Bidirectional SMS Bridge -->
-      <div class="tab-body" id="tab1">
+      <!-- TAB 3: Bidirectional SMS Bridge -->
+      <div class="tab-body" id="tab3">
         <div class="card">
           <h3>
-            <span>① 模拟外部平台 → 推送短信到虚拟 Pixel（收短信）</span>
+            <span>① 模拟外部平台 → 推送短信到虚拟设备（收短信）</span>
             <button class="secondary" onclick="fillOtpSample()">填入谷歌验证码模板</button>
           </h3>
           <div class="grid2" style="margin-bottom:10px;">
@@ -397,14 +709,14 @@
             </div>
             <div>
               <label>短信正文</label>
-              <input id="smsBody" value="G-639184 is your Google verification code." placeholder="输入要推送给虚拟 Pixel 的短信..." />
+              <input id="smsBody" value="G-639184 is your Google verification code." placeholder="输入要推送给虚拟手机的短信..." />
             </div>
           </div>
-          <button class="green" onclick="sendInboundSms()">立即注入到 Pixel 系统短信箱</button>
+          <button class="green" onclick="sendInboundSms()">立即注入到系统短信箱</button>
         </div>
 
         <div class="card">
-          <h3><span>② 外部短信平台 Webhook 配置（Pixel 外发短信自动转发目标）</span></h3>
+          <h3><span>② 外部短信平台 Webhook 配置（外发短信自动转发目标）</span></h3>
           <div class="grid2" style="margin-bottom:10px;">
             <div>
               <label>外发短信转发 Webhook URL（默认接内置模拟平台）</label>
@@ -433,48 +745,10 @@
         </div>
       </div>
 
-      <!-- TAB 2: Virtual Camera & QR Injection -->
-      <div class="tab-body" id="tab2">
-        <div class="grid2">
-          <div>
-            <div class="card">
-              <h3><span>方式 A：上传任意二维码图片注入相机</span></h3>
-              <div class="dropzone" id="dropzone" onclick="document.getElementById('qrFile').click()">
-                <div style="font-size:14px;font-weight:600;margin-bottom:4px;">点击选择或拖拽二维码图片到这里</div>
-                <div style="font-size:12px;color:var(--muted);">支持 PNG / JPG / WEBP，毫秒级热切换 `/dev/video0`，不断流</div>
-                <input type="file" id="qrFile" accept="image/*" style="display:none" onchange="uploadQrFile(this.files[0])" />
-              </div>
-            </div>
-
-            <div class="card">
-              <h3>
-                <span>方式 B：粘贴内容现场生成二维码注入</span>
-                <button class="secondary" onclick="fillAuthQr()">测试谷歌验证器 2FA</button>
-              </h3>
-              <textarea id="qrText" rows="3" placeholder="粘贴链接、文本或 otpauth://totp/..."></textarea>
-              <div style="margin-top:10px;display:flex;gap:8px;">
-                <button class="primary" onclick="generateQr()">生成并推送到虚拟摄像头</button>
-                <button class="secondary" onclick="launchApp('camera')">打开 Pixel 相机</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3><span>当前虚拟摄像头画面（/dev/video0）</span></h3>
-            <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-              <img id="camPreview" class="cam-preview" src="/api/camera/current.png" alt="Camera Feed" />
-              <div style="font-size:12px;color:var(--muted);text-align:center;">
-                画面已自动添加白边居中适配 1280×720，便于 Google Authenticator、相机与第三方 App 秒扫识别。
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 3: Device Info & Verification -->
-      <div class="tab-body" id="tab3">
+      <!-- TAB 4: Device Info & Verification -->
+      <div class="tab-body" id="tab4">
         <div class="card">
-          <h3><span>Pixel 实时设备码与过验基线</span><button class="secondary" onclick="refreshStatus()">重新采集</button></h3>
+          <h3><span>虚拟设备实时码、系统指纹与过验基线</span><button class="secondary" onclick="refreshStatus()">重新采集</button></h3>
           <div class="kv-grid" id="deviceKvGrid"></div>
         </div>
       </div>
@@ -485,7 +759,7 @@
 
   <div class="modal-bg" id="loginModal">
     <div class="modal-box">
-      <h3 style="margin-top:0;">Pixel Live Demo 访问验证</h3>
+      <h3 style="margin-top:0;">Android Live Demo 访问验证</h3>
       <p style="font-size:13px;color:var(--muted);">请输入控制台访问口令（或使用带 <code>?token=</code> 的免密链接打开）。</p>
       <input id="loginTokenInput" type="password" placeholder="输入访问口令..." onkeydown="if(event.key==='Enter') doLogin()" />
       <div style="margin-top:12px;display:flex;justify-content:flex-end;">
@@ -503,20 +777,25 @@ let wsEvents = null;
 let frameCount = 0;
 let lastFpsTs = performance.now();
 
+let allDeviceProfiles = [];
+let selectedProfileCode = 'pixel_7_pro';
+let activeProfileObj = null;
+let camPreviewTimer = null;
+
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+  window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
 }
 
 function switchTab(idx) {
   document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === idx));
   document.querySelectorAll('.tab-body').forEach((b, i) => b.classList.toggle('active', i === idx));
-  if (idx === 1) loadSmsHistory();
-  if (idx === 2) refreshCameraPreview();
-  if (idx === 3) refreshStatus();
+  if (idx === 1) refreshCameraPreview();
+  if (idx === 3) loadSmsHistory();
+  if (idx === 4) refreshStatus();
 }
 
 async function api(path, opts = {}) {
@@ -545,20 +824,32 @@ async function doLogin() {
 }
 
 // ---------- Screen WebSocket & Pointer Handling ----------
+function applyBezelAppearance(profile, screenW, screenH) {
+  const bezel = document.getElementById('deviceBezel');
+  const badge = document.getElementById('bezelBadge');
+  const swrap = document.getElementById('screenWrap');
+  const style = (profile && profile.bezel_style) || 'pixel';
+  bezel.className = 'device-bezel bezel-' + style;
+  badge.textContent = (profile ? `${profile.brand} · ${profile.market_name || profile.model}` : 'ANDROID').toUpperCase();
+  const w = screenW || (profile && profile.screen_width) || 1080;
+  const h = screenH || (profile && profile.screen_height) || 2400;
+  const targetH = Math.max(520, Math.min(820, Math.round(346 * h / w)));
+  swrap.style.height = targetH + 'px';
+}
+
 function connectScreenWs() {
   if (wsScreen) { try { wsScreen.close(); } catch {} }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   wsScreen = new WebSocket(`${proto}://${location.host}/ws/screen`);
   wsScreen.binaryType = 'blob';
-  wsScreen.onopen = () => {
-    overlay.textContent = '等待首帧画面...';
-  };
+  wsScreen.onopen = () => { overlay.textContent = '等待首帧画面...'; };
   wsScreen.onmessage = async (ev) => {
     try {
       const bmp = await createImageBitmap(ev.data);
       if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
         canvas.width = bmp.width;
         canvas.height = bmp.height;
+        applyBezelAppearance(activeProfileObj, bmp.width, bmp.height);
       }
       ctx.drawImage(bmp, 0, 0);
       bmp.close();
@@ -592,10 +883,13 @@ function connectEventsWs() {
   wsEvents.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'sms_inbound') { toast('已收到下行短信: ' + msg.entry.from); loadSmsHistory(); }
-    if (msg.type === 'sms_outbound') { toast('已捕获 Pixel 外发短信并转发 Webhook!'); loadSmsHistory(); }
+    if (msg.type === 'sms_outbound') { toast('已捕获设备外发短信并转发 Webhook!'); loadSmsHistory(); }
     if (msg.type === 'mock_webhook_received') { loadSmsHistory(); }
     if (msg.type === 'camera_updated') { refreshCameraPreview(); }
-    if (msg.type === 'carrier_updated' || msg.type === 'signal_updated') { refreshStatus(); }
+    if (msg.type === 'camera_status') { renderCameraStatus(msg.camera); }
+    if (msg.type === 'carrier_updated' || msg.type === 'signal_updated' || msg.type === 'device_profile_updated') {
+      refreshStatus();
+    }
     if (msg.type === 'clipboard_changed' && msg.text) {
       const el = document.getElementById('quickText');
       if (document.activeElement !== el) el.value = msg.text;
@@ -605,7 +899,6 @@ function connectEventsWs() {
   wsEvents.onclose = () => setTimeout(connectEventsWs, 3000);
 }
 
-// Real-time capacitive touch via Emulator gRPC sendMouse (<2ms latency!)
 let isPointerDown = false;
 let lastMoveTs = 0;
 function getNormCoords(e) {
@@ -663,7 +956,6 @@ async function copyToPcClipboard(text, silentFail = false) {
     toast(`已同步到电脑剪贴板（${text.length} 字符）`);
     return true;
   } catch {
-    // Fallback via temporary textarea for browsers that restrict async clipboard writes
     try {
       const ta = document.createElement('textarea');
       ta.value = text;
@@ -674,10 +966,7 @@ async function copyToPcClipboard(text, silentFail = false) {
       ta.select();
       const ok = document.execCommand('copy');
       document.body.removeChild(ta);
-      if (ok) {
-        toast(`已同步到电脑剪贴板（${text.length} 字符）`);
-        return true;
-      }
+      if (ok) { toast(`已同步到电脑剪贴板（${text.length} 字符）`); return true; }
     } catch {}
     if (!silentFail) toast('已读取到输入框，请直接 Ctrl+C 复制');
     return false;
@@ -720,6 +1009,407 @@ function downloadShot() {
   window.open('/api/device/screenshot?ts=' + Date.now(), '_blank');
 }
 
+// ---------- Multi-Device Profile Switching (Layer 2) ----------
+function renderDeviceProfileCards(profiles, currentCode) {
+  allDeviceProfiles = profiles || [];
+  if (currentCode) selectedProfileCode = currentCode;
+  const grid = document.getElementById('deviceProfileGrid');
+  grid.innerHTML = allDeviceProfiles.map(p => {
+    const sel = p.code === selectedProfileCode ? 'selected' : '';
+    const brandCls = (p.bezel_style === 'xiaomi' || p.bezel_style === 'redmi') ? 'brand-xiaomi' : '';
+    return `<div class="dev-card ${sel} ${brandCls}" onclick="selectDeviceCard('${p.code}')">
+      <div class="dev-name">${escapeHtml(p.display_name)}</div>
+      <div class="dev-meta">${escapeHtml(p.brand)} / ${escapeHtml(p.model)}<br/>${p.screen_width}×${p.screen_height} · ${p.lcd_density}dpi</div>
+    </div>`;
+  }).join('');
+  updateSelectedDevicePreview();
+}
+
+function selectDeviceCard(code) {
+  selectedProfileCode = code;
+  renderDeviceProfileCards(allDeviceProfiles, code);
+}
+
+function updateSelectedDevicePreview() {
+  const p = allDeviceProfiles.find(x => x.code === selectedProfileCode);
+  if (!p) return;
+  document.getElementById('pvDevModel').textContent = `${p.brand} · ${p.model} (${p.market_name})`;
+  document.getElementById('pvDevScreen').textContent = `${p.screen_width}×${p.screen_height} @ ${p.lcd_density}dpi · ${p.ram_mb}MB`;
+  document.getElementById('pvDevCode').textContent = `${p.device} / ${p.product} (${p.board})`;
+  document.getElementById('pvDevTac').textContent = (p.tac_prefixes || []).join(', ');
+  document.getElementById('pvDevFp').textContent = p.fingerprint;
+}
+
+function renderSpoofBanner(cap) {
+  const el = document.getElementById('spoofBanner');
+  if (!cap) return;
+  if (cap.spoof_verified) {
+    el.className = 'banner ok';
+    el.innerHTML = `✅ <b>层次 2 系统指纹伪装已生效</b>：${escapeHtml(cap.summary)}（注入方式：<code>${escapeHtml(cap.method)}</code>）`;
+  } else if (cap.magisk_installed || cap.resetprop_available) {
+    el.className = 'banner ok';
+    el.innerHTML = `🟢 <b>系统指纹引擎已就绪</b>：${escapeHtml(cap.summary)}`;
+  } else {
+    el.className = 'banner warn';
+    el.innerHTML = `⚠ <b>系统指纹能力提示</b>：${escapeHtml(cap.summary || '')}`;
+  }
+}
+
+async function applyDeviceProfile(restartAvd) {
+  const btn = restartAvd ? document.getElementById('applyDeviceBtn') : document.getElementById('applyDeviceLiveBtn');
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = restartAvd ? '正在写入硬件配置与系统指纹并重启 AVD（约 30 秒）...' : '正在热应用机型分辨率与属性...';
+  const overrides = {};
+  const ovBrand = document.getElementById('ovBrand').value.trim();
+  const ovModel = document.getElementById('ovModel').value.trim();
+  const ovWidth = document.getElementById('ovWidth').value.trim();
+  const ovHeight = document.getElementById('ovHeight').value.trim();
+  const ovFp = document.getElementById('ovFingerprint').value.trim();
+  if (ovBrand) overrides.brand = ovBrand;
+  if (ovModel) overrides.model = ovModel;
+  if (ovWidth) overrides.screen_width = parseInt(ovWidth, 10);
+  if (ovHeight) overrides.screen_height = parseInt(ovHeight, 10);
+  if (ovFp) overrides.fingerprint = ovFp;
+
+  try {
+    const res = await api('/api/device/profile', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        profile_code: selectedProfileCode,
+        overrides: Object.keys(overrides).length ? overrides : null,
+        restart_avd: restartAvd,
+      }),
+    });
+    const prof = res.profile;
+    toast(`已切换机型：${prof.display_name}（${res.capability.spoof_verified ? '系统指纹已验证生效' : '硬件配置已更新'}）`);
+    await refreshStatus();
+  } catch (e) {
+    toast('切换机型失败: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+}
+
+// ---------- Virtual Camera: Browser Window Crop Stream (/ws/camera) ----------
+let capStream = null;
+let capWs = null;
+let capTimer = null;
+let capPaused = false;
+let capSending = false;
+let capOffscreen = document.createElement('canvas');
+let capOffCtx = capOffscreen.getContext('2d');
+let cropRect = { x: 0.25, y: 0.2, w: 0.5, h: 0.6 }; // normalized to video display rect
+
+const capVideo = document.getElementById('captureVideo');
+const cropBox = document.getElementById('cropBox');
+const cropHandle = document.getElementById('cropHandle');
+const cropStage = document.getElementById('cropStage');
+
+function layoutCropBox() {
+  if (!capStream || capVideo.style.display === 'none') return;
+  const sRect = cropStage.getBoundingClientRect();
+  const vRect = capVideo.getBoundingClientRect();
+  if (vRect.width < 10 || vRect.height < 10) return;
+  const offX = vRect.left - sRect.left;
+  const offY = vRect.top - sRect.top;
+  const bx = offX + cropRect.x * vRect.width;
+  const by = offY + cropRect.y * vRect.height;
+  const bw = Math.max(40, cropRect.w * vRect.width);
+  const bh = Math.max(40, cropRect.h * vRect.height);
+  cropBox.style.display = 'block';
+  cropBox.style.left = bx + 'px';
+  cropBox.style.top = by + 'px';
+  cropBox.style.width = bw + 'px';
+  cropBox.style.height = bh + 'px';
+  const srcW = Math.round(cropRect.w * (capVideo.videoWidth || 0));
+  const srcH = Math.round(cropRect.h * (capVideo.videoHeight || 0));
+  document.getElementById('cropBoxLabel').textContent = `实时取景 ${srcW}×${srcH}`;
+}
+
+function resetCropSquare() {
+  if (!capVideo.videoWidth || !capVideo.videoHeight) return;
+  const ratio = capVideo.videoWidth / capVideo.videoHeight;
+  const h = 0.62;
+  const w = Math.min(0.9, h / ratio);
+  cropRect = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+  layoutCropBox();
+}
+
+function resetCropFull() {
+  cropRect = { x: 0, y: 0, w: 1, h: 1 };
+  layoutCropBox();
+}
+
+let cropDragMode = null; // 'move' | 'resize'
+let cropDragStart = null;
+
+cropBox.addEventListener('pointerdown', (e) => {
+  if (e.target === cropHandle) return;
+  e.preventDefault();
+  cropDragMode = 'move';
+  cropDragStart = { cx: e.clientX, cy: e.clientY, rect: {...cropRect} };
+  cropBox.setPointerCapture(e.pointerId);
+});
+cropHandle.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  cropDragMode = 'resize';
+  cropDragStart = { cx: e.clientX, cy: e.clientY, rect: {...cropRect} };
+  cropHandle.setPointerCapture(e.pointerId);
+});
+window.addEventListener('pointermove', (e) => {
+  if (!cropDragMode || !cropDragStart) return;
+  const vRect = capVideo.getBoundingClientRect();
+  if (vRect.width < 10 || vRect.height < 10) return;
+  const dx = (e.clientX - cropDragStart.cx) / vRect.width;
+  const dy = (e.clientY - cropDragStart.cy) / vRect.height;
+  const r = cropDragStart.rect;
+  if (cropDragMode === 'move') {
+    cropRect.x = Math.max(0, Math.min(1 - r.w, r.x + dx));
+    cropRect.y = Math.max(0, Math.min(1 - r.h, r.y + dy));
+  } else {
+    cropRect.w = Math.max(0.08, Math.min(1 - r.x, r.w + dx));
+    cropRect.h = Math.max(0.08, Math.min(1 - r.y, r.h + dy));
+  }
+  layoutCropBox();
+});
+window.addEventListener('pointerup', () => { cropDragMode = null; cropDragStart = null; });
+window.addEventListener('resize', layoutCropBox);
+
+async function startWindowCapture() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    return toast('当前浏览器不支持 getDisplayMedia（请使用 HTTPS 或 localhost 访问，或直接使用方式 B 本地桌面小窗）');
+  }
+  try {
+    stopWindowCapture(true);
+    capStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 15, max: 20 } },
+      audio: false,
+    });
+    capVideo.srcObject = capStream;
+    capVideo.style.display = 'block';
+    document.getElementById('cropPlaceholder').style.display = 'none';
+    document.getElementById('btnStartWinCap').style.display = 'none';
+    document.getElementById('btnStopWinCap').style.display = 'inline-block';
+    capPaused = false;
+    document.getElementById('btnPauseWinCap').textContent = '⏸ 暂停画面';
+
+    capStream.getVideoTracks()[0].addEventListener('ended', () => stopWindowCapture());
+
+    await new Promise(resolve => {
+      capVideo.onloadedmetadata = () => resolve();
+      setTimeout(resolve, 1000);
+    });
+    resetCropSquare();
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    capWs = new WebSocket(`${proto}://${location.host}/ws/camera?source=browser_capture`);
+    capWs.onopen = () => {
+      sendCapConfigOverWs();
+      startCaptureLoop();
+      toast('已开启本地窗口区域实时推流，拖动绿框即可扫码！');
+    };
+    capWs.onclose = () => {
+      if (capStream) document.getElementById('winCapStats').textContent = '推流连接已断开';
+    };
+  } catch (e) {
+    toast('未开始窗口采集: ' + e.message);
+  }
+}
+
+function sendCapConfigOverWs() {
+  if (!capWs || capWs.readyState !== 1) return;
+  capWs.send(JSON.stringify({
+    type: 'hello',
+    source: 'browser_capture',
+    fit_mode: document.getElementById('camFitMode').value,
+    enhance_qr: document.getElementById('camEnhanceQr').checked,
+    invert: document.getElementById('camInvert').checked,
+  }));
+}
+
+function startCaptureLoop() {
+  clearInterval(capTimer);
+  const fps = parseInt(document.getElementById('capFpsSelect').value, 10) || 10;
+  let sentFrames = 0;
+  let winTs = performance.now();
+  capTimer = setInterval(() => {
+    if (!capStream || !capWs || capWs.readyState !== 1 || capPaused || capSending) return;
+    if (!capVideo.videoWidth || !capVideo.videoHeight) return;
+    const sx = Math.floor(cropRect.x * capVideo.videoWidth);
+    const sy = Math.floor(cropRect.y * capVideo.videoHeight);
+    const sw = Math.max(16, Math.floor(cropRect.w * capVideo.videoWidth));
+    const sh = Math.max(16, Math.floor(cropRect.h * capVideo.videoHeight));
+    const maxEdge = 640;
+    const scale = Math.min(1, maxEdge / Math.max(sw, sh));
+    const tw = Math.max(16, Math.round(sw * scale));
+    const th = Math.max(16, Math.round(sh * scale));
+    if (capOffscreen.width !== tw || capOffscreen.height !== th) {
+      capOffscreen.width = tw;
+      capOffscreen.height = th;
+    }
+    capOffCtx.drawImage(capVideo, sx, sy, sw, sh, 0, 0, tw, th);
+    capSending = true;
+    capOffscreen.toBlob((blob) => {
+      capSending = false;
+      if (blob && capWs && capWs.readyState === 1) {
+        capWs.send(blob);
+        sentFrames++;
+        const now = performance.now();
+        if (now - winTs >= 1000) {
+          const rf = (sentFrames * 1000 / (now - winTs)).toFixed(1);
+          document.getElementById('winCapStats').textContent = `推流中 ${rf} fps (${tw}×${th})`;
+          sentFrames = 0;
+          winTs = now;
+        }
+      }
+    }, 'image/jpeg', 0.85);
+  }, Math.round(1000 / fps));
+}
+
+document.getElementById('capFpsSelect').addEventListener('change', () => {
+  if (capStream && capWs && capWs.readyState === 1) startCaptureLoop();
+});
+
+function togglePauseWindowCapture() {
+  capPaused = !capPaused;
+  document.getElementById('btnPauseWinCap').textContent = capPaused ? '▶ 恢复推流' : '⏸ 暂停画面';
+  toast(capPaused ? '已暂停窗口采集推流' : '已恢复实时推流');
+}
+
+function stopWindowCapture(silent = false) {
+  clearInterval(capTimer);
+  capTimer = null;
+  if (capWs) { try { capWs.close(); } catch {} capWs = null; }
+  if (capStream) {
+    capStream.getTracks().forEach(t => t.stop());
+    capStream = null;
+  }
+  capVideo.srcObject = null;
+  capVideo.style.display = 'none';
+  cropBox.style.display = 'none';
+  document.getElementById('cropPlaceholder').style.display = 'block';
+  document.getElementById('btnStartWinCap').style.display = 'inline-block';
+  document.getElementById('btnStopWinCap').style.display = 'none';
+  document.getElementById('winCapStats').textContent = '';
+  if (!silent) toast('已停止本地窗口采集推流');
+}
+
+function renderCameraStatus(cam) {
+  if (!cam) return;
+  const badge = document.getElementById('camLiveBadge');
+  const topCam = document.getElementById('topCamState');
+  const fitMap = { qr_center: '二维码居中留白', fill_portrait: '竖屏铺满', full_frame: '原始全画面' };
+  const srcMap = {
+    desktop_overlay: '本地透明小窗',
+    browser_capture: '网页窗口框选',
+    static_upload: '上传图片',
+    qr_generated: '生成二维码',
+    static: '静态图',
+  };
+  document.getElementById('camFitMode').value = cam.fit_mode || 'qr_center';
+  document.getElementById('camEnhanceQr').checked = !!cam.enhance_qr;
+  document.getElementById('camInvert').checked = !!cam.invert;
+  document.getElementById('camMetaInfo').textContent =
+    `模式：${fitMap[cam.fit_mode] || cam.fit_mode} · 对比增强：${cam.enhance_qr ? '开' : '关'} · 反色：${cam.invert ? '开' : '关'}`;
+
+  if (cam.live_active || cam.active_streams > 0) {
+    const label = `${srcMap[cam.source] || cam.source} · ${cam.fps || 0} fps`;
+    badge.className = 'pill ok';
+    badge.textContent = '🟢 实时推流中：' + label;
+    topCam.className = 'pill ok';
+    topCam.textContent = '相机: ' + label;
+    startLivePreviewPolling();
+  } else {
+    badge.className = 'pill';
+    badge.textContent = '状态：待机（' + (srcMap[cam.source] || '静态图') + '）';
+    topCam.className = 'pill';
+    topCam.textContent = '相机: ' + (srcMap[cam.source] || '静态图');
+    stopLivePreviewPolling();
+  }
+}
+
+function startLivePreviewPolling() {
+  if (camPreviewTimer) return;
+  camPreviewTimer = setInterval(() => {
+    const tab1 = document.getElementById('tab1');
+    if (tab1 && tab1.classList.contains('active')) {
+      document.getElementById('camPreview').src = '/api/camera/live.jpg?t=' + Date.now();
+    }
+  }, 320);
+}
+function stopLivePreviewPolling() {
+  if (camPreviewTimer) { clearInterval(camPreviewTimer); camPreviewTimer = null; }
+}
+
+async function updateCameraConfig() {
+  const payload = {
+    fit_mode: document.getElementById('camFitMode').value,
+    enhance_qr: document.getElementById('camEnhanceQr').checked,
+    invert: document.getElementById('camInvert').checked,
+  };
+  sendCapConfigOverWs();
+  try {
+    const res = await api('/api/camera/config', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    renderCameraStatus(res.camera);
+  } catch (e) { toast(e.message); }
+}
+
+function refreshCameraPreview() {
+  document.getElementById('camPreview').src = '/api/camera/live.jpg?t=' + Date.now();
+}
+function updateBridgeCmdHint() {
+  const cmd = `python screen_cam_bridge.py --url ${location.origin} --token <你的访问口令>`;
+  document.getElementById('bridgeCmdBox').textContent = cmd;
+}
+function copyBridgeCmd() {
+  copyToPcClipboard(document.getElementById('bridgeCmdBox').textContent, false);
+}
+function downloadBridgeScript() {
+  window.open('/api/camera/bridge-script', '_blank');
+}
+
+function fillAuthQr() {
+  document.getElementById('qrText').value = 'otpauth://totp/Google:demo@device.local?secret=JBSWY3DPEHPK3PXP&issuer=Google';
+}
+async function generateQr() {
+  const content = document.getElementById('qrText').value.trim();
+  if (!content) return toast('请先输入二维码内容');
+  try {
+    await api('/api/camera/qr', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ content }),
+    });
+    refreshCameraPreview();
+    toast('二维码已实时推送至虚拟摄像头 /dev/video0');
+  } catch (e) { toast(e.message); }
+}
+async function uploadQrFile(file) {
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    await api('/api/camera/upload', { method: 'POST', body: fd });
+    refreshCameraPreview();
+    toast('图片已实时注入虚拟摄像头 /dev/video0');
+  } catch (e) { toast('上传失败: ' + e.message); }
+}
+const dz = document.getElementById('dropzone');
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', (e) => {
+  e.preventDefault(); dz.classList.remove('drag');
+  if (e.dataTransfer.files[0]) uploadQrFile(e.dataTransfer.files[0]);
+});
+
 // ---------- Carrier ----------
 function fillPreset(phone, carrier) {
   document.getElementById('phoneInput').value = phone;
@@ -739,13 +1429,13 @@ async function previewCarrier() {
     document.getElementById('pvRegion').textContent = `${r.city}, ${r.state} (${r.pretty})`;
     document.getElementById('pvCarrier').textContent = `${r.carrier.name} (${r.carrier.numeric})`;
     document.getElementById('pvImsi').textContent = r.imsi;
-    document.getElementById('pvIccid').textContent = r.iccid;
+    document.getElementById('pvIccid').textContent = `${r.iccid} / IMEI ${r.imei}`;
   } catch {}
 }
 async function applyCarrier() {
   const btn = document.getElementById('applyCarrierBtn');
   btn.disabled = true;
-  btn.textContent = '正在写入虚拟基带并重启 Pixel（约 30 秒）...';
+  btn.textContent = '正在写入虚拟基带并重启设备（约 30 秒）...';
   try {
     const res = await api('/api/carrier/apply', {
       method: 'POST',
@@ -764,7 +1454,7 @@ async function applyCarrier() {
     toast('切换失败: ' + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '写入虚拟 SIM 并重启生效（约 30 秒）';
+    btn.textContent = '写入虚拟 SIM 并重启生效（约 25 秒）';
   }
 }
 async function toggleNoSim(noSim) {
@@ -804,7 +1494,7 @@ function fillOtpSample() {
 }
 async function sendInboundSms() {
   try {
-    const res = await api('/api/sms/inbound', {
+    await api('/api/sms/inbound', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -812,7 +1502,7 @@ async function sendInboundSms() {
         body: document.getElementById('smsBody').value.trim(),
       }),
     });
-    toast('下行短信已送达 Pixel 系统收件箱！');
+    toast('下行短信已送达系统收件箱！');
     loadSmsHistory();
   } catch (e) { toast('注入失败: ' + e.message); }
 }
@@ -841,7 +1531,7 @@ async function loadSmsHistory() {
     } else {
       listEl.innerHTML = d.history.map(m => {
         const t = new Date(m.timestamp).toLocaleTimeString();
-        const tag = m.direction === 'inbound' ? '⬇ 收短信 (平台→Pixel)' : '⬆ 发短信 (Pixel→平台)';
+        const tag = m.direction === 'inbound' ? '⬇ 收短信 (平台→设备)' : '⬆ 发短信 (设备→平台)';
         return `<div class="sms-item ${m.direction}">
           <div class="sms-meta"><span>${tag} · ${m.from} → ${m.to}</span><span>${t} · ${m.status}</span></div>
           <div class="sms-body">${escapeHtml(m.body)}</div>
@@ -851,7 +1541,7 @@ async function loadSmsHistory() {
 
     const mockEl = document.getElementById('mockReceivedList');
     if (!d.mock_platform_received.length) {
-      mockEl.innerHTML = '<div style="font-size:12px;color:var(--muted);">在 Pixel 短信 App 中发送任意短信，此处将实时显示转发到的 Webhook JSON。</div>';
+      mockEl.innerHTML = '<div style="font-size:12px;color:var(--muted);">在手机短信 App 中发送任意短信，此处将实时显示转发到的 Webhook JSON。</div>';
     } else {
       mockEl.innerHTML = d.mock_platform_received.map(r => {
         const t = new Date(r.received_at).toLocaleTimeString();
@@ -864,55 +1554,31 @@ async function loadSmsHistory() {
   } catch {}
 }
 
-// ---------- Camera / QR ----------
-function refreshCameraPreview() {
-  document.getElementById('camPreview').src = '/api/camera/current.png?t=' + Date.now();
-}
-function fillAuthQr() {
-  document.getElementById('qrText').value = 'otpauth://totp/Google:demo@pixel.local?secret=JBSWY3DPEHPK3PXP&issuer=Google';
-}
-async function generateQr() {
-  const content = document.getElementById('qrText').value.trim();
-  if (!content) return toast('请先输入二维码内容');
-  try {
-    await api('/api/camera/qr', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ content }),
-    });
-    refreshCameraPreview();
-    toast('二维码已实时推送至虚拟摄像头 /dev/video0');
-  } catch (e) { toast(e.message); }
-}
-async function uploadQrFile(file) {
-  if (!file) return;
-  const fd = new FormData();
-  fd.append('file', file);
-  try {
-    await api('/api/camera/upload', { method: 'POST', body: fd });
-    refreshCameraPreview();
-    toast('图片已实时注入虚拟摄像头 /dev/video0');
-  } catch (e) { toast('上传失败: ' + e.message); }
-}
-const dz = document.getElementById('dropzone');
-dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
-dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
-dz.addEventListener('drop', (e) => {
-  e.preventDefault(); dz.classList.remove('drag');
-  if (e.dataTransfer.files[0]) uploadQrFile(e.dataTransfer.files[0]);
-});
-
 // ---------- Status ----------
 async function refreshStatus() {
   try {
     const d = await api('/api/status');
     const dev = d.device;
     const p = d.profile;
+    const dp = d.device_profile;
+    activeProfileObj = dp;
+
     document.getElementById('topPhone').textContent = p.pretty;
     document.getElementById('topCarrier').textContent = `${dev.operator_alpha || p.carrier.alpha_long} · ${dev.network_type || p.network_mode}`;
     document.getElementById('topGms').textContent = (dev.gms_installed && dev.play_store_installed) ? 'GMS + Play 就绪' : 'GMS 未就绪';
     document.getElementById('topGms').className = 'pill ' + (dev.gms_installed ? 'ok' : '');
     document.getElementById('statusDot').style.background = dev.online ? '#22c55e' : '#ef4444';
+
+    const topDevPill = document.getElementById('topDeviceModel');
+    topDevPill.textContent = dp ? dp.display_name : (dev.model || 'Android');
+    topDevPill.className = 'pill ' + (dp && (dp.bezel_style === 'xiaomi' || dp.bezel_style === 'redmi') ? 'xiaomi' : 'info');
+
+    applyBezelAppearance(dp, dev.screen_width, dev.screen_height);
+    if (d.device_profiles) {
+      renderDeviceProfileCards(d.device_profiles, dp ? dp.code : selectedProfileCode);
+    }
+    renderSpoofBanner(d.spoof_capability);
+    renderCameraStatus(d.camera);
 
     document.getElementById('phoneInput').value = p.e164;
     document.getElementById('carrierSelect').value = p.carrier_code;
@@ -922,19 +1588,21 @@ async function refreshStatus() {
 
     const rows = [
       ['设备在线状态', dev.online ? 'ONLINE (KVM)' : 'OFFLINE'],
-      ['Android 版本', 'Android ' + (dev.android_version || '-')],
-      ['IMEI (Telephony)', dev.imei || '-'],
-      ['Android ID', dev.android_id || '-'],
-      ['序列号 (Serial)', dev.serialno || '-'],
+      ['配置预设机型', dp ? `${dp.display_name} (${dp.code})` : '-'],
+      ['实机 ro.product.brand / model', `${dev.brand || '-'} / ${dev.model || '-'}`],
+      ['实机 ro.product.manufacturer', `${dev.manufacturer || '-'} (${dev.device || '-'})`],
+      ['实机 ro.build.fingerprint', dev.fingerprint || '-'],
+      ['系统指纹伪装状态', d.spoof_capability ? d.spoof_capability.summary : '-'],
+      ['当前屏幕分辨率', `${dev.screen_width || '-'} × ${dev.screen_height || '-'}`],
+      ['Android 版本 / Build Type', `Android ${dev.android_version || '-'} (${dev.build_type || '-'})`],
+      ['IMEI (Telephony / 预设)', `${dev.imei || '-'} / ${p.imei || '-'}`],
+      ['Android ID / Serial', `${dev.android_id || '-'} / ${dev.serialno || '-'}`],
       ['CPU ABI (含 ARM64 转译)', dev.abi_list || '-'],
       ['当前运营商 / MCCMNC', `${dev.operator_alpha || '-'} (${dev.operator_numeric || '-'})`],
       ['SIM 状态 / 制式', `${dev.sim_state || '-'} · ${dev.network_type || '-'}`],
-      ['IMSI (模拟 SIM)', p.imsi],
-      ['ICCID (模拟 SIM)', p.iccid],
+      ['IMSI / ICCID', `${p.imsi} / ${p.iccid}`],
       ['GMS / Google Play', (dev.gms_installed ? '✅ GMS ' : '❌ ') + (dev.play_store_installed ? '✅ Play Store' : '❌')],
       ['虚拟摄像头', dev.camera_count > 0 ? `✅ ${dev.camera_count} 个已挂载 (/dev/video0)` : '❌ 未检测到'],
-      ['本机模拟美国号码', p.pretty],
-      ['电池电量', (dev.battery_level ?? '-') + '%'],
     ];
     document.getElementById('deviceKvGrid').innerHTML = rows
       .map(([k, v]) => `<div class="kv"><div class="k">${k}</div><div class="v">${escapeHtml(String(v))}</div></div>`)
@@ -947,6 +1615,7 @@ function escapeHtml(s) {
 }
 
 async function bootApp() {
+  updateBridgeCmdHint();
   const chk = await fetch('/api/auth/check').then(r => r.json()).catch(() => ({authenticated:false}));
   if (!chk.authenticated) {
     document.getElementById('loginModal').classList.add('show');

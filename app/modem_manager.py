@@ -52,13 +52,23 @@ def build_numeric_operator_xml() -> str:
     )
 
 
-def patch_iccprofile_xml(template_xml: str, imsi: str, iccid: str, phone11: str) -> str:
+def patch_iccprofile_xml(
+    template_xml: str,
+    imsi: str,
+    iccid: str,
+    phone11: str,
+    imei: Optional[str] = None,
+) -> str:
     xml = template_xml
     # 1. Replace <CIMI>...</CIMI> (IMSI -> drives MCC/MNC & operator lookup)
     xml = re.sub(r"<CIMI>\d+</CIMI>", f"<CIMI>{imsi}</CIMI>", xml, count=1)
 
     # 2. Replace <CCID>...</CCID> (20-digit ICCID)
     xml = re.sub(r"<CCID>\d+</CCID>", f"<CCID>{iccid}</CCID>", xml, count=1)
+
+    # 2b. Replace <CGSN>...</CGSN> if present in template (15-digit IMEI)
+    if imei and "<CGSN>" in xml:
+        xml = re.sub(r"<CGSN>\d+</CGSN>", f"<CGSN>{imei}</CGSN>", xml, count=1)
 
     # 3. Replace EF_ICCID SIMIO B0 swapped-nibble BCD bytes
     iccid_bcd = swap_nibbles_bcd(iccid)
@@ -108,13 +118,16 @@ def write_modem_files(
     imsi: str,
     iccid: str,
     network_mode: str = "LTE",
+    imei: Optional[str] = None,
 ) -> None:
     _set_avd_gsm_modem(True)
     src_icc = ORIG_BACKUP_DIR / "iccprofile_for_sim0.xml"
     if not src_icc.exists():
         src_icc = SDK_MODEM_DIR / "iccprofile_for_sim0.xml"
     template_xml = src_icc.read_text(encoding="utf-8")
-    patched_xml = patch_iccprofile_xml(template_xml, imsi=imsi, iccid=iccid, phone11=phone11)
+    patched_xml = patch_iccprofile_xml(
+        template_xml, imsi=imsi, iccid=iccid, phone11=phone11, imei=imei
+    )
     num_op_xml = build_numeric_operator_xml()
 
     tech_code, pref_mode = NETWORK_MODE_MAP.get(network_mode.upper(), (4, 4096 | 513))
@@ -194,13 +207,19 @@ def apply_carrier_profile(
     network_mode: str = "LTE",
     signal_level: int = 4,
     restart_avd: bool = True,
+    tac_prefixes: Optional[list[str]] = None,
 ) -> dict:
-    resolved = resolve_us_number(raw_phone, carrier_override=carrier_override)
+    resolved = resolve_us_number(
+        raw_phone,
+        carrier_override=carrier_override,
+        tac_prefixes=tac_prefixes,
+    )
     write_modem_files(
         phone11=resolved["phone11"],
         imsi=resolved["imsi"],
         iccid=resolved["iccid"],
         network_mode=network_mode,
+        imei=resolved.get("imei"),
     )
 
     boot_secs = None

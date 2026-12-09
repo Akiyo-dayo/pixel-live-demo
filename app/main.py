@@ -1,11 +1,15 @@
-"""FastAPI + WebSocket control plane for the Pixel Online Live Demo Platform."""
+"""FastAPI + WebSocket control plane for the Multi-Device Android Live Demo Platform."""
 from __future__ import annotations
 
 import asyncio
 import io
 import os
 import secrets
+import socket
+import struct
+import threading
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -25,7 +29,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from PIL import Image
 from pydantic import BaseModel
 
@@ -35,6 +39,7 @@ from adb_bridge import (
     capture_jpeg_frame,
     get_clipboard,
     get_device_info,
+    invalidate_screen_size_cache,
     launch_app,
     send_key,
     send_mouse,
@@ -42,7 +47,10 @@ from adb_bridge import (
     send_tap,
     send_text,
 )
+from camera_feeder import pack_frame_flags
 from carrier_db import list_carriers, resolve_us_number
+from device_manager import apply_device_profile, detect_spoof_capability
+from device_profiles import build_effective_profile, list_device_profiles
 from modem_manager import apply_carrier_profile, apply_runtime_signal, set_no_sim_mode
 from sms_bridge import (
     OutboundSmsWatcher,
@@ -52,12 +60,140 @@ from sms_bridge import (
     save_state,
 )
 
-BASE_DIR = Path("/opt/pixel-demo")
-STATIC_DIR = BASE_DIR / "static"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(os.environ.get("PIXEL_DEMO_DIR", "/opt/pixel-demo"))
+STATIC_DIR = BASE_DIR / "static" if (BASE_DIR / "static").exists() else REPO_ROOT / "static"
+TOOLS_DIR = BASE_DIR / "tools" if (BASE_DIR / "tools").exists() else REPO_ROOT / "tools"
 CAMERA_IMG = BASE_DIR / "camera" / "current.png"
+CAMERA_FEED_HOST = os.environ.get("CAMERA_FEED_HOST", "127.0.0.1")
+CAMERA_FEED_PORT = int(os.environ.get("CAMERA_FEED_PORT", "18555"))
 ACCESS_TOKEN = os.environ.get("PIXEL_ACCESS_TOKEN", "pixel-demo-token")
 
+
+class LiveCameraHub:
+    """Low-latency in-memory camera frame router: forwards live WebSocket/HTTP frames
+    directly to camera_feeder.py over loopback TCP (zero disk churn) and serves live preview."""
+
+    def __init__(self, host: str = CAMERA_FEED_HOST, port: int = CAMERA_FEED_PORT) -> None:
+        self.host = host
+        self.port = port
+        self._sock: Optional[socket.socket] = None
+        self._sock_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self.latest_jpeg: Optional[bytes] = None
+        self.latest_ts: float = 0.0
+        self.source: str = "static"
+        self.fit_mode: str = "qr_center"
+        self.enhance_qr: bool = False
+        self.invert: bool = False
+        self.active_streams: int = 0
+        self.total_frames: int = 0
+        self._frame_times: deque[float] = deque(maxlen=60)
+        self.feeder_connected: bool = False
+
+    def _send_to_feeder_locked(self, data: bytes, flags: int) -> bool:
+        header = struct.pack("!IB", len(data), flags)
+        for attempt in range(2):
+            try:
+                if self._sock is None:
+                    s = socket.create_connection((self.host, self.port), timeout=0.6)
+                    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    s.settimeout(1.0)
+                    self._sock = s
+                self._sock.sendall(header + data)
+                self.feeder_connected = True
+                return True
+            except OSError:
+                if self._sock is not None:
+                    try:
+                        self._sock.close()
+                    except Exception:
+                        pass
+                    self._sock = None
+                self.feeder_connected = False
+                if attempt == 1:
+                    return False
+        return False
+
+    def push_frame(
+        self,
+        raw_bytes: bytes,
+        source: Optional[str] = None,
+        fit_mode: Optional[str] = None,
+        enhance_qr: Optional[bool] = None,
+        invert: Optional[bool] = None,
+    ) -> dict:
+        now = time.time()
+        with self._state_lock:
+            if source:
+                self.source = source
+            if fit_mode in ("qr_center", "fill_portrait", "full_frame"):
+                self.fit_mode = fit_mode
+            if enhance_qr is not None:
+                self.enhance_qr = bool(enhance_qr)
+            if invert is not None:
+                self.invert = bool(invert)
+            eff_fit = self.fit_mode
+            eff_enh = self.enhance_qr
+            eff_inv = self.invert
+            self.latest_jpeg = raw_bytes
+            self.latest_ts = now
+            self.total_frames += 1
+            self._frame_times.append(now)
+
+        flags = pack_frame_flags(eff_fit, eff_enh, eff_inv)
+        with self._sock_lock:
+            pushed = self._send_to_feeder_locked(raw_bytes, flags)
+        return {"pushed_to_feeder": pushed, "ts": int(now * 1000)}
+
+    def update_config(
+        self,
+        fit_mode: Optional[str] = None,
+        enhance_qr: Optional[bool] = None,
+        invert: Optional[bool] = None,
+    ) -> dict:
+        with self._state_lock:
+            if fit_mode in ("qr_center", "fill_portrait", "full_frame"):
+                self.fit_mode = fit_mode
+            if enhance_qr is not None:
+                self.enhance_qr = bool(enhance_qr)
+            if invert is not None:
+                self.invert = bool(invert)
+            latest = self.latest_jpeg
+            eff_fit, eff_enh, eff_inv = self.fit_mode, self.enhance_qr, self.invert
+        if latest:
+            flags = pack_frame_flags(eff_fit, eff_enh, eff_inv)
+            with self._sock_lock:
+                self._send_to_feeder_locked(latest, flags)
+        return self.get_status()
+
+    def get_status(self) -> dict:
+        now = time.time()
+        with self._state_lock:
+            recent = [t for t in self._frame_times if now - t <= 2.5]
+            fps = 0.0
+            if len(recent) >= 2:
+                span = max(0.2, recent[-1] - recent[0])
+                fps = round((len(recent) - 1) / span, 1)
+            elif len(recent) == 1 and (now - recent[0]) < 1.0:
+                fps = 1.0
+            live_active = self.active_streams > 0 and (now - self.latest_ts) < 5.0
+            return {
+                "live_active": live_active,
+                "active_streams": self.active_streams,
+                "source": self.source,
+                "fps": fps if self.active_streams > 0 else 0.0,
+                "total_frames": self.total_frames,
+                "last_frame_ts": int(self.latest_ts * 1000) if self.latest_ts else 0,
+                "fit_mode": self.fit_mode,
+                "enhance_qr": self.enhance_qr,
+                "invert": self.invert,
+                "feeder_connected": self.feeder_connected,
+            }
+
+
 broadcaster = ScreenBroadcaster()
+camera_hub = LiveCameraHub()
 event_clients: set[asyncio.Queue] = set()
 carrier_lock = asyncio.Lock()
 
@@ -87,7 +223,7 @@ async def lifespan(app: FastAPI):
         broadcaster.stop()
 
 
-app = FastAPI(title="Pixel Live Demo Console", lifespan=lifespan)
+app = FastAPI(title="Android Live Demo Studio", lifespan=lifespan)
 
 
 def _is_authed(
@@ -110,6 +246,14 @@ def require_auth(
         raise HTTPException(status_code=401, detail="Unauthorized: invalid access token")
 
 
+def _active_device_profile(state: Optional[dict] = None):
+    st = state if state is not None else load_state()
+    return build_effective_profile(
+        st.get("device_profile", "pixel_7_pro"),
+        overrides=st.get("device_overrides") or None,
+    )
+
+
 # ---------- Auth & UI ----------
 
 
@@ -126,7 +270,7 @@ async def root_page(
             value=ACCESS_TOKEN,
             httponly=True,
             samesite="lax",
-            secure=True,
+            secure=(request.url.scheme == "https"),
             max_age=86400 * 14,
         )
         return resp
@@ -139,7 +283,7 @@ class LoginReq(BaseModel):
 
 
 @app.post("/api/auth/login")
-async def auth_login(req: LoginReq, response: Response):
+async def auth_login(req: LoginReq, request: Request, response: Response):
     if not secrets.compare_digest(req.token.strip(), ACCESS_TOKEN):
         raise HTTPException(status_code=401, detail="访问口令错误")
     response.set_cookie(
@@ -147,7 +291,7 @@ async def auth_login(req: LoginReq, response: Response):
         value=ACCESS_TOKEN,
         httponly=True,
         samesite="lax",
-        secure=True,
+        secure=(request.url.scheme == "https"),
         max_age=86400 * 14,
     )
     return {"ok": True}
@@ -167,16 +311,26 @@ async def health():
     return {"ok": True, "ts": int(time.time())}
 
 
-# ---------- Device Status & Control ----------
+# ---------- Device Status, Profile Switching & Control ----------
 
 
 @app.get("/api/status", dependencies=[Depends(require_auth)])
 async def get_status():
-    dev = await asyncio.to_thread(get_device_info)
     state = load_state()
-    resolved = resolve_us_number(state["phone11"], carrier_override=state.get("carrier_code"))
+    dev_profile = _active_device_profile(state)
+    dev = await asyncio.to_thread(get_device_info)
+    spoof_cap = await asyncio.to_thread(detect_spoof_capability, dev_profile)
+    resolved = resolve_us_number(
+        state["phone11"],
+        carrier_override=state.get("carrier_code"),
+        tac_prefixes=dev_profile.tac_prefixes,
+    )
     return {
         "device": dev,
+        "device_profile": dev_profile.to_dict(),
+        "device_profiles": list_device_profiles(),
+        "spoof_capability": spoof_cap,
+        "camera": camera_hub.get_status(),
         "profile": {
             "phone11": state["phone11"],
             "e164": resolved["e164"],
@@ -187,6 +341,7 @@ async def get_status():
             "carrier": resolved["carrier"],
             "imsi": resolved["imsi"],
             "iccid": resolved["iccid"],
+            "imei": resolved["imei"],
             "network_mode": state.get("network_mode", "LTE"),
             "signal_level": state.get("signal_level", 4),
             "webhook_url": state.get("webhook_url", ""),
@@ -194,6 +349,59 @@ async def get_status():
         },
         "carriers": list_carriers(),
     }
+
+
+@app.get("/api/device/profiles", dependencies=[Depends(require_auth)])
+async def api_device_profiles():
+    state = load_state()
+    active = _active_device_profile(state)
+    cap = await asyncio.to_thread(detect_spoof_capability, active)
+    return {
+        "active_code": active.code,
+        "active_profile": active.to_dict(),
+        "overrides": state.get("device_overrides") or {},
+        "profiles": list_device_profiles(),
+        "spoof_capability": cap,
+    }
+
+
+class DeviceProfileApplyReq(BaseModel):
+    profile_code: str
+    overrides: Optional[dict] = None
+    restart_avd: bool = True
+
+
+@app.post("/api/device/profile", dependencies=[Depends(require_auth)])
+async def api_device_profile_apply(req: DeviceProfileApplyReq):
+    if carrier_lock.locked():
+        raise HTTPException(status_code=409, detail="正在重启虚拟设备或切换配置，请稍候")
+    async with carrier_lock:
+        state = load_state()
+        try:
+            res = await asyncio.to_thread(
+                apply_device_profile,
+                req.profile_code,
+                req.overrides,
+                req.restart_avd,
+                state.get("phone11", "default"),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+        invalidate_screen_size_cache()
+        state["device_profile"] = res["code"]
+        state["device_overrides"] = req.overrides or {}
+        save_state(state)
+        await broadcast_event(
+            {
+                "type": "device_profile_updated",
+                "profile": res["profile"],
+                "capability": res["capability"],
+            }
+        )
+        return {"ok": True, **res}
 
 
 class KeyReq(BaseModel):
@@ -254,7 +462,12 @@ class CarrierPreviewReq(BaseModel):
 @app.post("/api/carrier/preview", dependencies=[Depends(require_auth)])
 async def api_carrier_preview(req: CarrierPreviewReq):
     try:
-        return resolve_us_number(req.phone, carrier_override=req.carrier or None)
+        dev_profile = _active_device_profile()
+        return resolve_us_number(
+            req.phone,
+            carrier_override=req.carrier or None,
+            tac_prefixes=dev_profile.tac_prefixes,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -272,6 +485,7 @@ async def api_carrier_apply(req: CarrierApplyReq):
     if carrier_lock.locked():
         raise HTTPException(status_code=409, detail="正在切换运营商并重启虚拟基带，请稍候")
     async with carrier_lock:
+        dev_profile = _active_device_profile()
         try:
             res = await asyncio.to_thread(
                 apply_carrier_profile,
@@ -280,6 +494,7 @@ async def api_carrier_apply(req: CarrierApplyReq):
                 req.network_mode,
                 req.signal_level,
                 req.restart_avd,
+                dev_profile.tac_prefixes,
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -438,14 +653,18 @@ async def api_mock_platform_receive(
     return {"ok": True, "accepted": True, "provider": "pixel-demo-mock-sms-platform"}
 
 
-# ---------- Virtual Camera & QR Injection ----------
+# ---------- Virtual Camera, QR Injection & Live Screen-Crop Stream ----------
 
 
-def _save_camera_image(im: Image.Image) -> None:
+def _save_camera_image(im: Image.Image) -> bytes:
     CAMERA_IMG.parent.mkdir(parents=True, exist_ok=True)
     tmp = CAMERA_IMG.with_suffix(".tmp.png")
-    im.convert("RGB").save(tmp, format="PNG")
+    rgb = im.convert("RGB")
+    rgb.save(tmp, format="PNG")
     tmp.replace(CAMERA_IMG)
+    buf = io.BytesIO()
+    rgb.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
 
 
 @app.post("/api/camera/upload", dependencies=[Depends(require_auth)])
@@ -458,7 +677,8 @@ async def api_camera_upload(file: UploadFile = File(...)):
         im.load()
     except Exception:
         raise HTTPException(status_code=400, detail="无法解析图片格式")
-    await asyncio.to_thread(_save_camera_image, im)
+    jpg = await asyncio.to_thread(_save_camera_image, im)
+    await asyncio.to_thread(camera_hub.push_frame, jpg, "static_upload", None, None, None)
     ts = int(time.time() * 1000)
     await broadcast_event({"type": "camera_updated", "ts": ts, "source": file.filename})
     return {"ok": True, "ts": ts, "width": im.width, "height": im.height}
@@ -482,20 +702,159 @@ async def api_camera_qr(req: QrGenReq):
     qr.add_data(content)
     qr.make(fit=True)
     im = qr.make_image(fill_color="black", back_color="white").convert("RGB")
-    await asyncio.to_thread(_save_camera_image, im)
+    jpg = await asyncio.to_thread(_save_camera_image, im)
+    await asyncio.to_thread(camera_hub.push_frame, jpg, "qr_generated", "qr_center", False, False)
     ts = int(time.time() * 1000)
     await broadcast_event({"type": "camera_updated", "ts": ts, "source": "qr_generated"})
     return {"ok": True, "ts": ts, "content_length": len(content)}
 
 
+class CameraConfigReq(BaseModel):
+    fit_mode: Optional[str] = None
+    enhance_qr: Optional[bool] = None
+    invert: Optional[bool] = None
+
+
+@app.post("/api/camera/config", dependencies=[Depends(require_auth)])
+async def api_camera_config(req: CameraConfigReq):
+    st = await asyncio.to_thread(
+        camera_hub.update_config, req.fit_mode, req.enhance_qr, req.invert
+    )
+    await broadcast_event({"type": "camera_status", "camera": st})
+    return {"ok": True, "camera": st}
+
+
+@app.post("/api/camera/frame", dependencies=[Depends(require_auth)])
+async def api_camera_frame(
+    request: Request,
+    source: str = Query(default="http_stream"),
+    fit_mode: Optional[str] = Query(default=None),
+    enhance_qr: Optional[bool] = Query(default=None),
+    invert: Optional[bool] = Query(default=None),
+):
+    raw = await request.body()
+    if not raw or len(raw) > 4 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="帧数据为空或超过 4MB")
+    res = await asyncio.to_thread(
+        camera_hub.push_frame, raw, source, fit_mode, enhance_qr, invert
+    )
+    return {"ok": True, **res}
+
+
+@app.get("/api/camera/status", dependencies=[Depends(require_auth)])
+async def api_camera_status():
+    return {"ok": True, "camera": camera_hub.get_status()}
+
+
+@app.get("/api/camera/live.jpg", dependencies=[Depends(require_auth)])
+async def api_camera_live_jpg():
+    data = camera_hub.latest_jpeg
+    if data:
+        return Response(
+            content=data,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store"},
+        )
+    if CAMERA_IMG.exists():
+        return FileResponse(CAMERA_IMG, media_type="image/png", headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="No camera frame")
+
+
 @app.get("/api/camera/current.png", dependencies=[Depends(require_auth)])
 async def api_camera_current():
-    if not CAMERA_IMG.exists():
-        raise HTTPException(status_code=404, detail="No camera frame")
-    return FileResponse(CAMERA_IMG, media_type="image/png", headers={"Cache-Control": "no-store"})
+    if camera_hub.latest_jpeg and camera_hub.active_streams > 0:
+        return Response(
+            content=camera_hub.latest_jpeg,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store"},
+        )
+    if CAMERA_IMG.exists():
+        return FileResponse(CAMERA_IMG, media_type="image/png", headers={"Cache-Control": "no-store"})
+    if camera_hub.latest_jpeg:
+        return Response(
+            content=camera_hub.latest_jpeg,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store"},
+        )
+    raise HTTPException(status_code=404, detail="No camera frame")
+
+
+@app.get("/api/camera/bridge-script", dependencies=[Depends(require_auth)])
+async def api_camera_bridge_script():
+    script_path = TOOLS_DIR / "screen_cam_bridge.py"
+    if not script_path.exists():
+        raise HTTPException(status_code=404, detail="screen_cam_bridge.py not found")
+    return PlainTextResponse(
+        content=script_path.read_text(encoding="utf-8"),
+        media_type="text/x-python",
+        headers={"Content-Disposition": 'attachment; filename="screen_cam_bridge.py"'},
+    )
 
 
 # ---------- WebSockets ----------
+
+
+@app.websocket("/ws/camera")
+async def ws_camera(ws: WebSocket):
+    """Low-latency live camera frame ingest WebSocket.
+    Accepts binary JPEG/PNG frames + JSON control messages from browser window capture
+    or the local draggable transparent overlay tool (screen_cam_bridge.py)."""
+    token = ws.query_params.get("token")
+    hdr_tok = ws.headers.get("x-access-token")
+    cookie_tok = ws.cookies.get("pixel_auth")
+    if not _is_authed(token, hdr_tok, cookie_tok):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    source = ws.query_params.get("source") or "live_ws"
+    with camera_hub._state_lock:
+        camera_hub.active_streams += 1
+        camera_hub.source = source
+    await broadcast_event({"type": "camera_status", "camera": camera_hub.get_status()})
+
+    last_evt_ts = 0.0
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            if msg.get("bytes"):
+                raw = msg["bytes"]
+                if len(raw) <= 4 * 1024 * 1024:
+                    await asyncio.to_thread(camera_hub.push_frame, raw, source, None, None, None)
+                    now = time.monotonic()
+                    if now - last_evt_ts >= 0.45:
+                        last_evt_ts = now
+                        await broadcast_event(
+                            {"type": "camera_status", "camera": camera_hub.get_status()}
+                        )
+            elif msg.get("text"):
+                try:
+                    import json
+
+                    ctrl = json.loads(msg["text"])
+                except Exception:
+                    continue
+                ctype = ctrl.get("type")
+                if ctype in ("hello", "config"):
+                    if ctrl.get("source"):
+                        source = str(ctrl["source"])[:40]
+                    st = await asyncio.to_thread(
+                        camera_hub.update_config,
+                        ctrl.get("fit_mode"),
+                        ctrl.get("enhance_qr"),
+                        ctrl.get("invert"),
+                    )
+                    await ws.send_json({"type": "ack", "camera": st})
+                    await broadcast_event({"type": "camera_status", "camera": st})
+                elif ctype == "ping":
+                    await ws.send_json({"type": "pong", "ts": int(time.time() * 1000)})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        with camera_hub._state_lock:
+            camera_hub.active_streams = max(0, camera_hub.active_streams - 1)
+        await broadcast_event({"type": "camera_status", "camera": camera_hub.get_status()})
 
 
 @app.websocket("/ws/screen")

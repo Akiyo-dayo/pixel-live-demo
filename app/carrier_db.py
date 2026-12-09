@@ -184,12 +184,20 @@ def luhn_check_digit(partial: str) -> str:
     return str((10 - (total % 10)) % 10)
 
 
-def generate_pixel_imei(seed: Optional[str] = None) -> str:
+def generate_device_imei(
+    seed: Optional[str] = None,
+    tac_prefixes: Optional[List[str]] = None,
+) -> str:
     rng = random.Random(seed) if seed else random.SystemRandom()
-    tac = rng.choice(PIXEL_TACS)
+    pool = tac_prefixes if tac_prefixes else PIXEL_TACS
+    tac = rng.choice(pool)
     snr = "".join(str(rng.randint(0, 9)) for _ in range(6))
     body14 = tac + snr
     return body14 + luhn_check_digit(body14)
+
+
+def generate_pixel_imei(seed: Optional[str] = None) -> str:
+    return generate_device_imei(seed=seed, tac_prefixes=PIXEL_TACS)
 
 
 def generate_imsi(carrier: CarrierProfile, phone11: str) -> str:
@@ -234,7 +242,11 @@ def encode_ef_msisdn_record(phone11: str, record_len: int = 28) -> str:
     return (alpha_hex + num_section).upper()
 
 
-def resolve_us_number(raw_phone: str, carrier_override: Optional[str] = None) -> dict:
+def resolve_us_number(
+    raw_phone: str,
+    carrier_override: Optional[str] = None,
+    tac_prefixes: Optional[List[str]] = None,
+) -> dict:
     phone11 = normalize_us_phone(raw_phone)
     npa = phone11[1:4]
     state, city, default_carrier = NPA_INFO.get(npa, ("US", f"Area {npa}", "tmobile"))
@@ -257,7 +269,7 @@ def resolve_us_number(raw_phone: str, carrier_override: Optional[str] = None) ->
         "carrier": carrier.to_dict(),
         "imsi": generate_imsi(carrier, phone11),
         "iccid": generate_iccid(carrier, phone11),
-        "imei": generate_pixel_imei(seed=phone11),
+        "imei": generate_device_imei(seed=phone11, tac_prefixes=tac_prefixes),
     }
 
 

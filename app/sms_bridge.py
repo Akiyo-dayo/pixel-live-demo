@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import subprocess
 import time
@@ -12,11 +13,14 @@ from typing import Awaitable, Callable, List, Optional
 
 import httpx
 
-ADB_BIN = "/opt/android-sdk/platform-tools/adb"
-SERIAL = "emulator-5554"
-STATE_PATH = Path("/opt/pixel-demo/data/state.json")
+ADB_BIN = os.environ.get("ADB_BIN", "/opt/android-sdk/platform-tools/adb")
+SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
+BASE_DIR = Path(os.environ.get("PIXEL_DEMO_DIR", "/opt/pixel-demo"))
+STATE_PATH = BASE_DIR / "data" / "state.json"
 
 DEFAULT_STATE = {
+    "device_profile": "pixel_7_pro",
+    "device_overrides": {},
     "phone11": "14155550199",
     "carrier_code": "tmobile",
     "network_mode": "LTE",

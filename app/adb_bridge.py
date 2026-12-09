@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
 import re
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 from PIL import Image
 
@@ -31,12 +32,52 @@ except Exception:
     emu_rpc = None
     GRPC_AVAILABLE = False
 
-ADB_BIN = "/opt/android-sdk/platform-tools/adb"
-SERIAL = "emulator-5554"
-GRPC_TARGET = "127.0.0.1:8554"
+ADB_BIN = os.environ.get("ADB_BIN", "/opt/android-sdk/platform-tools/adb")
+SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
+GRPC_TARGET = os.environ.get("EMULATOR_GRPC_TARGET", "127.0.0.1:8554")
 
 DEVICE_W = 1080
 DEVICE_H = 2400
+_screen_size_lock = threading.Lock()
+_screen_size_cache: Tuple[int, int, float] = (DEVICE_W, DEVICE_H, 0.0)
+
+
+def get_screen_size(refresh: bool = False) -> Tuple[int, int]:
+    """Dynamically query active Android display size (Override > Physical) with short TTL cache."""
+    global _screen_size_cache, DEVICE_W, DEVICE_H
+    now = time.monotonic()
+    with _screen_size_lock:
+        w, h, ts = _screen_size_cache
+        if not refresh and (now - ts) < 5.0:
+            return w, h
+
+    try:
+        rc, out, _ = _adb_run(["shell", "wm", "size"], timeout=3.0)
+        if rc == 0 and out:
+            override_m = re.search(r"Override size:\s*(\d+)x(\d+)", out)
+            phys_m = re.search(r"Physical size:\s*(\d+)x(\d+)", out)
+            m = override_m or phys_m
+            if m:
+                nw, nh = int(m.group(1)), int(m.group(2))
+                if nw >= 320 and nh >= 480:
+                    with _screen_size_lock:
+                        _screen_size_cache = (nw, nh, now)
+                        DEVICE_W, DEVICE_H = nw, nh
+                    return nw, nh
+    except Exception:
+        pass
+
+    with _screen_size_lock:
+        w, h, _ = _screen_size_cache
+        _screen_size_cache = (w, h, now)
+        return w, h
+
+
+def invalidate_screen_size_cache() -> None:
+    global _screen_size_cache
+    with _screen_size_lock:
+        w, h, _ = _screen_size_cache
+        _screen_size_cache = (w, h, 0.0)
 
 KEYCODE_MAP = {
     "home": 3,
@@ -102,13 +143,16 @@ def _reset_stub():
 
 
 def _adb_run(args: list[str], timeout: float = 8.0) -> tuple[int, str, str]:
-    p = subprocess.run(
-        [ADB_BIN, "-s", SERIAL] + args,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    return p.returncode, p.stdout, p.stderr
+    try:
+        p = subprocess.run(
+            [ADB_BIN, "-s", SERIAL] + args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        return p.returncode, p.stdout, p.stderr
+    except Exception as ex:
+        return 1, "", str(ex)
 
 
 def _parse_parcel_utf16(raw: str) -> str:
@@ -173,11 +217,19 @@ def get_device_info() -> dict:
             sig_level = int(m_cand.group(1))
             break
 
+    scr_w, scr_h = get_screen_size(refresh=True)
+
     return {
         "online": True,
         "state": "device",
         "model": props.get("ro.product.model", ""),
         "brand": props.get("ro.product.brand", ""),
+        "manufacturer": props.get("ro.product.manufacturer", ""),
+        "market_name": props.get("ro.product.marketname", ""),
+        "device": props.get("ro.product.device", ""),
+        "product": props.get("ro.product.name", ""),
+        "hardware": props.get("ro.hardware", ""),
+        "build_type": props.get("ro.build.type", ""),
         "android_version": props.get("ro.build.version.release", ""),
         "fingerprint": props.get("ro.build.fingerprint", ""),
         "serialno": props.get("ro.serialno", ""),
@@ -199,8 +251,8 @@ def get_device_info() -> dict:
         "messages_installed": "com.google.android.apps.messaging" in pkgs,
         "authenticator_installed": "com.google.android.apps.authenticator2" in pkgs,
         "camera_count": cam_count,
-        "screen_width": DEVICE_W,
-        "screen_height": DEVICE_H,
+        "screen_width": scr_w,
+        "screen_height": scr_h,
     }
 
 
@@ -218,10 +270,11 @@ def _rgb_image_to_jpeg(img_msg, quality: int = 78) -> Optional[bytes]:
 
 def capture_jpeg_frame(max_width: int = 450, quality: int = 78) -> Optional[bytes]:
     """Capture screen frame via Emulator gRPC framebuffer (supports FLAG_SECURE screens like Google Login!)."""
+    scr_w, scr_h = get_screen_size()
     stub = _get_stub()
     if stub is not None:
         try:
-            h = int(max_width * DEVICE_H / DEVICE_W)
+            h = max(2, int(round(max_width * scr_h / scr_w / 2.0) * 2))
             fmt = emu_pb.ImageFormat(format=emu_pb.ImageFormat.RGB888, width=max_width, height=h)
             img = stub.getScreenshot(fmt, timeout=4.0)
             jpg = _rgb_image_to_jpeg(img, quality=quality)
@@ -250,8 +303,9 @@ def capture_jpeg_frame(max_width: int = 450, quality: int = 78) -> Optional[byte
 def send_mouse(x_norm: float, y_norm: float, buttons: int) -> None:
     """Real-time capacitive touch via Emulator gRPC sendMouse (<2ms latency!).
     buttons=1 -> finger down/move; buttons=0 -> finger lift."""
-    x = max(0, min(DEVICE_W - 1, int(x_norm * DEVICE_W)))
-    y = max(0, min(DEVICE_H - 1, int(y_norm * DEVICE_H)))
+    scr_w, scr_h = get_screen_size()
+    x = max(0, min(scr_w - 1, int(x_norm * scr_w)))
+    y = max(0, min(scr_h - 1, int(y_norm * scr_h)))
     stub = _get_stub()
     if stub is not None:
         try:
@@ -267,8 +321,9 @@ def send_mouse(x_norm: float, y_norm: float, buttons: int) -> None:
 
 
 def send_tap(x_norm: float, y_norm: float) -> None:
-    x = max(0, min(DEVICE_W - 1, int(x_norm * DEVICE_W)))
-    y = max(0, min(DEVICE_H - 1, int(y_norm * DEVICE_H)))
+    scr_w, scr_h = get_screen_size()
+    x = max(0, min(scr_w - 1, int(x_norm * scr_w)))
+    y = max(0, min(scr_h - 1, int(y_norm * scr_h)))
     stub = _get_stub()
     if stub is not None:
         try:
@@ -282,10 +337,11 @@ def send_tap(x_norm: float, y_norm: float) -> None:
 
 
 def send_swipe(x1: float, y1: float, x2: float, y2: float, duration_ms: int = 200) -> None:
-    px1 = max(0, min(DEVICE_W - 1, int(x1 * DEVICE_W)))
-    py1 = max(0, min(DEVICE_H - 1, int(y1 * DEVICE_H)))
-    px2 = max(0, min(DEVICE_W - 1, int(x2 * DEVICE_W)))
-    py2 = max(0, min(DEVICE_H - 1, int(y2 * DEVICE_H)))
+    scr_w, scr_h = get_screen_size()
+    px1 = max(0, min(scr_w - 1, int(x1 * scr_w)))
+    py1 = max(0, min(scr_h - 1, int(y1 * scr_h)))
+    px2 = max(0, min(scr_w - 1, int(x2 * scr_w)))
+    py2 = max(0, min(scr_h - 1, int(y2 * scr_h)))
     stub = _get_stub()
     if stub is not None:
         try:
@@ -533,8 +589,11 @@ class ScreenBroadcaster:
                     options=[("grpc.max_receive_message_length", 32 * 1024 * 1024)],
                 )
                 stub = emu_rpc.EmulatorControllerStub(ch)
+                scr_w, scr_h = get_screen_size(refresh=True)
+                stream_w = 450
+                stream_h = max(2, int(round(stream_w * scr_h / scr_w / 2.0) * 2))
                 fmt = emu_pb.ImageFormat(
-                    format=emu_pb.ImageFormat.RGB888, width=450, height=1000
+                    format=emu_pb.ImageFormat.RGB888, width=stream_w, height=stream_h
                 )
                 # First emit an immediate snapshot so client never waits on a static screen
                 first = stub.getScreenshot(fmt, timeout=4.0)
@@ -546,11 +605,19 @@ class ScreenBroadcaster:
                 call = stub.streamScreenshot(fmt)
                 self._active_call = call
                 last_emit = 0.0
+                last_dim_check = time.monotonic()
                 for img in call:
                     if self._stop or not self.clients:
                         call.cancel()
                         break
                     now = time.monotonic()
+                    if now - last_dim_check >= 6.0:
+                        last_dim_check = now
+                        cw, ch = get_screen_size()
+                        new_h = max(2, int(round(stream_w * ch / cw / 2.0) * 2))
+                        if new_h != stream_h:
+                            call.cancel()
+                            break
                     if now - last_emit < min_interval:
                         continue
                     jpg = _rgb_image_to_jpeg(img, quality=78)
